@@ -1199,14 +1199,49 @@ body.mse-active {
         background: #475569;
     }
 
-    .tooltip-empty {
-        display: inline-flex;
+    .teachers-list li > div:not(.title) div.mse-teacher-empty {
+        display: block;
+        cursor: pointer;
+        min-width: 0;
+        margin-bottom: 6px !important;
+    }
+
+    .teachers-list li > div:not(.title) div.mse-teacher-empty::after {
+        content: none !important;
+        display: none !important;
+    }
+
+    .mse-teacher-empty {
+        display: block;
+        cursor: pointer;
+        min-width: 0;
+    }
+
+    .mse-teacher-add-chip {
+        display: flex;
         align-items: center;
-        gap: 6px;
-        color: #94a3b8;
-        font-size: 12.5px;
+        gap: 5px;
+        width: fit-content;
+        max-width: 100%;
+        margin: 4px 0 2px 0;
+        padding: 3px 9px;
+        border-radius: 6px;
+        border: 1px solid #bae6fd;
+        background: #f0f9ff;
+        color: #0369a1;
+        font-size: 11.5px;
+        font-weight: 600;
         line-height: 1.3;
-        white-space: nowrap;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .mse-teacher-empty:hover .mse-teacher-add-chip,
+    .mse-teacher-add-chip:hover {
+        background: #e0f2fe;
+        border-color: #38bdf8;
+        color: #0c4a6e;
     }
 
     .student-details {
@@ -2395,6 +2430,465 @@ body.mse-active {
     .spb-action-btn:disabled {
         opacity: 0.75;
         cursor: not-allowed;
+    }
+
+    /* 7.2. Модальное окно анонимного отзыва о преподавателе (в едином стиле с #mse-pe-modal) */
+    #mse-review-modal-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 25000;
+        background: rgba(15, 23, 42, 0.5);
+        backdrop-filter: blur(4px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
+        font-family: Roboto, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    #mse-review-modal-card {
+        background: #ffffff;
+        width: min(620px, calc(100vw - 24px));
+        max-height: min(92vh, 840px);
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-shadow: 0 16px 35px rgba(15, 23, 42, 0.22);
+        box-sizing: border-box;
+        animation: mseSlideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    #mse-review-modal-header {
+        padding: 14px 20px;
+        border-bottom: 1px solid #e2e8f0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: #ffffff;
+        flex-shrink: 0;
+        box-sizing: border-box;
+    }
+
+    #mse-review-close-btn {
+        width: 30px;
+        height: 30px;
+        border-radius: 7px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #64748b;
+    }
+
+    #mse-review-close-btn:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+        border-color: #cbd5e1;
+    }
+
+    .mse-review-modal-title {
+        font-size: 16px;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.25;
+    }
+
+    .mse-review-modal-subtitle {
+        font-size: 12px;
+        color: #64748b;
+        margin-top: 2px;
+        line-height: 1.3;
+    }
+
+    #mse-review-body-wrap {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    #mse-review-body-wrap > .mse-scroll-track {
+        top: 6px;
+        bottom: 6px;
+        right: 2px;
+    }
+
+    #mse-review-modal-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 14px 20px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 11px;
+        box-sizing: border-box;
+    }
+
+    #mse-review-modal-body::-webkit-scrollbar,
+    .mse-review-json-preview::-webkit-scrollbar,
+    .mse-review-textarea::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+
+    #mse-review-modal-body::-webkit-scrollbar-button,
+    .mse-review-json-preview::-webkit-scrollbar-button,
+    .mse-review-textarea::-webkit-scrollbar-button {
+        display: none !important;
+        width: 0 !important;
+        height: 0 !important;
+    }
+
+    #mse-review-modal-body::-webkit-scrollbar-track,
+    .mse-review-json-preview::-webkit-scrollbar-track,
+    .mse-review-textarea::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    #mse-review-modal-body::-webkit-scrollbar-thumb,
+    .mse-review-json-preview::-webkit-scrollbar-thumb,
+    .mse-review-textarea::-webkit-scrollbar-thumb {
+        background-color: #94a3b8;
+        border-radius: 99px;
+        border: 2px solid transparent;
+        background-clip: content-box;
+    }
+
+    #mse-review-modal-body::-webkit-scrollbar-thumb:hover,
+    .mse-review-json-preview::-webkit-scrollbar-thumb:hover,
+    .mse-review-textarea::-webkit-scrollbar-thumb:hover {
+        background-color: #64748b;
+        border: 1px solid transparent;
+    }
+
+    #mse-review-modal-footer {
+        padding: 12px 20px;
+        border-top: 1px solid #e2e8f0;
+        background: #f8fafc;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        flex-shrink: 0;
+        box-sizing: border-box;
+    }
+
+    .mse-review-teacher-box {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 10px 12px;
+    }
+
+    .mse-review-teacher-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px 12px;
+        flex-wrap: wrap;
+    }
+
+    .mse-review-teacher-name {
+        font-size: 14px;
+        font-weight: 700;
+        color: #0f172a;
+        line-height: 1.3;
+    }
+
+    .mse-review-fio-lock {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 11.5px;
+        font-weight: 500;
+        color: #64748b;
+        white-space: nowrap;
+    }
+
+    .mse-review-teacher-disc {
+        font-size: 12px;
+        color: #475569;
+        margin-top: 3px;
+    }
+
+    .mse-review-guard-alert {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        color: #92400e;
+        font-size: 12px;
+        line-height: 1.45;
+        border-radius: 8px;
+        padding: 9px 11px;
+    }
+
+    .mse-review-field {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .mse-review-label-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .mse-review-label {
+        font-size: 12px;
+        font-weight: 600;
+        color: #334155;
+        margin-bottom: 6px;
+    }
+
+    .mse-review-char-count {
+        font-size: 11.5px;
+        color: #64748b;
+        margin-bottom: 6px;
+    }
+
+    .mse-review-sentiments {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .mse-review-sentiment-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 35px;
+        padding: 0 10px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #475569;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .mse-review-sentiment-btn:hover {
+        background: #f8fafc;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+
+    .mse-review-sentiment-btn.selected.is-pos {
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+        color: #15803d;
+    }
+
+    .mse-review-sentiment-btn.selected.is-mix {
+        background: #fffbeb;
+        border-color: #fde68a;
+        color: #b45309;
+    }
+
+    .mse-review-sentiment-btn.selected.is-neg {
+        background: #fef2f2;
+        border-color: #fecaca;
+        color: #b91c1c;
+    }
+
+    .mse-review-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .mse-review-tag-btn {
+        padding: 4px 10px;
+        border-radius: 6px;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        color: #475569;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .mse-review-tag-btn:hover {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+        color: #0f172a;
+    }
+
+    .mse-review-tag-btn.selected {
+        background: #e0f2fe;
+        border-color: #7dd3fc;
+        color: #0369a1;
+        font-weight: 600;
+    }
+
+    .mse-review-textarea {
+        width: 100%;
+        min-height: 88px;
+        max-height: 180px;
+        resize: vertical;
+        box-sizing: border-box;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #0f172a;
+        font-family: inherit;
+        font-size: 13px;
+        line-height: 1.45;
+        outline: none;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .mse-review-textarea:focus {
+        border-color: #0284c7;
+        box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.12);
+    }
+
+    .mse-review-error {
+        font-size: 11.5px;
+        color: #b91c1c;
+        min-height: 15px;
+        margin-top: 4px;
+    }
+
+    .mse-trust-banner {
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        padding: 11px 13px;
+    }
+
+    .mse-trust-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: #0f172a;
+        margin-bottom: 7px;
+    }
+
+    .mse-trust-list {
+        margin: 0;
+        padding-left: 16px;
+        font-size: 12px;
+        color: #334155;
+        line-height: 1.48;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+
+    .mse-trust-advanced {
+        margin-top: 9px;
+        padding-top: 9px;
+        border-top: 1px solid #e2e8f0;
+        font-size: 12px;
+        color: #334155;
+    }
+
+    .mse-trust-advanced summary {
+        cursor: pointer;
+        font-weight: 600;
+        color: #0369a1;
+        user-select: none;
+    }
+
+    .mse-trust-faq {
+        margin-top: 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .mse-trust-faq-item {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        line-height: 1.45;
+    }
+
+    .mse-trust-faq-item code {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        padding: 0 4px;
+        border-radius: 4px;
+        font-size: 11px;
+        color: #0f172a;
+    }
+
+    .mse-review-json-wrap {
+        margin-top: 2px;
+    }
+
+    .mse-review-json-label {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: #475569;
+        margin-bottom: 4px;
+    }
+
+    .mse-review-json-preview {
+        margin: 0;
+        padding: 8px 10px;
+        border-radius: 6px;
+        border: 1px solid #e2e8f0;
+        background: #ffffff;
+        color: #334155;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 11px;
+        line-height: 1.38;
+        max-height: 135px;
+        overflow: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+
+    @media (max-width: 640px) {
+        #mse-review-modal-overlay {
+            padding: 10px;
+        }
+
+        #mse-review-modal-card {
+            width: 100%;
+            max-height: 94vh;
+            border-radius: 10px;
+        }
+
+        #mse-review-modal-header,
+        #mse-review-modal-body,
+        #mse-review-modal-footer {
+            padding-left: 14px;
+            padding-right: 14px;
+        }
+
+        .mse-review-modal-title {
+            font-size: 15px;
+        }
+    }
+
+    @media (max-width: 460px) {
+        .mse-review-sentiments {
+            grid-template-columns: 1fr;
+            gap: 6px;
+        }
+
+        #mse-review-modal-footer {
+            flex-wrap: wrap;
+        }
+
+        #mse-review-modal-footer .btn-secondary,
+        #mse-review-modal-footer .btn-main {
+            flex: 1 1 auto;
+            justify-content: center;
+        }
     }
 }
 

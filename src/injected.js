@@ -362,6 +362,9 @@
             return false;
         }
     };
+    window.MSE_openReviewForm = (teacherFio, discipline = '') => (
+        typeof openTeacherReviewModal === 'function' ? openTeacherReviewModal({ teacherFio, discipline }) : false
+    );
 
     if (window.studentEnhancer) {
         logger.warn('Скрипт уже запущен.');
@@ -475,6 +478,7 @@
     const ID_UPDATE_BADGE = 'mse-update-badge';
     const ID_UPDATE_POPUP = 'mse-update-popup';
     const ID_SURVEY_POPUP = 'mse-survey-popup';
+    const ID_REVIEW_MODAL_OVERLAY = 'mse-review-modal-overlay';
     const ID_FEEDBACK_FOOTER = 'mse-feedback-footer';
     const ID_OPEN_PE_BTN = 'mse-open-pe-btn';
     const ID_SMART_PICKER_BANNER = 'mse-smart-picker-banner';
@@ -499,6 +503,9 @@
     const SVG_USER_PLUS = getSvgIcon('user-plus', { size: 16, strokeWidth: 2.2 });
     const SVG_CALENDAR_SEARCH = getSvgIcon('calendar-search', { size: 18, strokeWidth: 1.8 });
     const SVG_MOVE_RIGHT = getSvgIcon('move-right', { size: 14, strokeWidth: 2.2 });
+    const SVG_PEN_LINE = getSvgIcon('pen-line', { size: 12, strokeWidth: 2 });
+    const SVG_SHIELD_CHECK = getSvgIcon('shield-check', { size: 15, strokeWidth: 2 });
+    const SVG_LOCK = getSvgIcon('lock', { size: 12, strokeWidth: 2 });
 
     // Регулярные выражения
     const REGEX_BUILDING_CODE = /Корпус-(\d{2})/i;
@@ -507,6 +514,7 @@
     let buildingMap = {};
     let teacherReviews = new Map();
     let surveyConfig = null;
+    let activeReviewModalCleanup = null;
 
     // Профиль пользователя
     let mySpecialty = localStorage.getItem(STORAGE_KEY_MY_SPECIALTY) || null;
@@ -1980,15 +1988,21 @@
         document.removeEventListener('click', handleOutsideUpdateClick);
         document.removeEventListener('mse:databases-updated', handleDatabasesUpdated);
         document.removeEventListener('mse:autologin-updated', handleAutologinUpdated);
+        document.removeEventListener('mse:open-review-form', handleOpenReviewFormEvent);
         document.removeEventListener('mse:stop', stopAndCleanUp);
 
         // 4. Очистка внедрённых DOM-элементов и деактивация стилей
         dismissAddFriendGuide();
+        closeTeacherReviewModal();
+        removeTeacherTooltip();
+        qsa('.mse-teacher-add-chip').forEach(el => el.remove());
+        qsa('.mse-teacher-empty').forEach(el => el.classList.remove('mse-teacher-empty'));
         document.body.classList.remove(CLASS_MSE_ACTIVE);
         document.body.classList.remove(CLASS_MSE_SEARCH_FILTERING_ACTIVE);
         qs(`#${ID_SEARCH_CONTAINER}`)?.remove();
         cachedSearchContainer = null;
         qs(`#${ID_TEACHER_TOOLTIP}`)?.remove();
+        qs(`#${ID_REVIEW_MODAL_OVERLAY}`)?.remove();
         qs(`#${ID_STOP_BUTTON}`)?.remove();
         qs(`#${ID_TOAST_CONTAINER}`)?.remove();
         qs(`#${ID_FRIENDS_MENU}`)?.remove();
@@ -2080,6 +2094,10 @@
         'Смешанная': { cls: 'is-mix', icon: 'circle-minus' }
     };
 
+    const removeTeacherTooltip = () => {
+        qs(`#${ID_TEACHER_TOOLTIP}`)?.remove();
+    };
+
     const formatReviewBulletsHtml = (rawReview) => {
         const lines = String(rawReview || '')
             .replace(/<br\s*\/?>/gi, '\n')
@@ -2133,25 +2151,81 @@
         tooltip.style.setProperty?.('--mse-tt-caret-left', `${caretLeft}px`);
     };
 
+    const extractTeacherDiscipline = (anchorEl) => {
+        if (currentEventId && eventCache.has(currentEventId)) {
+            const cached = eventCache.get(currentEventId);
+            if (cached?.fullDisplayName) return cached.fullDisplayName;
+            if (cached?.name) return cached.name;
+        }
+        const card = anchorEl?.closest?.('.event-card-container');
+        if (!card) return '';
+        const titleEl = card.querySelector('.event-name') || card.querySelector('.event-card-header__title') || card.querySelector('h1') || card.querySelector('h2') || card.querySelector('h3');
+        return titleEl ? String(titleEl.textContent || '').trim().replace(/\s+/g, ' ') : '';
+    };
+
     const enhanceTeacherTooltips = () => {
         qsa('.teachers-list li > div:not(.title) div:not([data-enhanced-teacher])').forEach(div => {
-            const teacherName = normalizeName(div.textContent);
+            const displayFio = sharedUtils?.normalizeDisplayFio
+                ? sharedUtils.normalizeDisplayFio(div.dataset.mseTeacherFio || div.textContent)
+                : String(div.dataset.mseTeacherFio || div.textContent || '').trim().replace(/\s+/g, ' ');
+            if (!displayFio) return;
+
+            div.dataset.mseTeacherFio = displayFio;
+            const teacherKey = normalizeName(displayFio);
+            const hasReview = teacherReviews.has(teacherKey);
+            const canSubmitEmpty = !hasReview &&
+                Boolean(sharedUtils?.isValidTeacherFioFormat ? sharedUtils.isValidTeacherFioFormat(displayFio) : displayFio.split(' ').length >= 2);
+
+            if (canSubmitEmpty && !div.querySelector('.mse-teacher-add-chip')) {
+                div.classList.add('mse-teacher-empty');
+                const chipBtn = document.createElement('button');
+                chipBtn.type = 'button';
+                chipBtn.className = 'mse-teacher-add-chip';
+                chipBtn.title = 'Анонимно оставить отзыв';
+                chipBtn.innerHTML = `${SVG_PEN_LINE}<span>Нет отзывов · оставить первый</span>`;
+                chipBtn.addEventListener('click', (event) => {
+                    event?.preventDefault?.();
+                    event?.stopPropagation?.();
+                    removeTeacherTooltip();
+                    openTeacherReviewModal({
+                        teacherFio: displayFio,
+                        discipline: extractTeacherDiscipline(div)
+                    });
+                });
+                div.appendChild(chipBtn);
+
+                div.addEventListener('click', (event) => {
+                    if (event.target?.closest?.('.mse-teacher-add-chip')) return;
+                    if (typeof window.getSelection === 'function' && window.getSelection()?.toString().trim()) return;
+                    if (teacherReviews.has(teacherKey)) return;
+                    event?.preventDefault?.();
+                    removeTeacherTooltip();
+                    openTeacherReviewModal({
+                        teacherFio: displayFio,
+                        discipline: extractTeacherDiscipline(div)
+                    });
+                });
+            }
+
             div.addEventListener('mouseenter', (e) => {
+                const review = teacherReviews.get(teacherKey);
+                if (!review) {
+                    removeTeacherTooltip();
+                    return;
+                }
+
                 let tooltip = qs(`#${ID_TEACHER_TOOLTIP}`);
                 if (!tooltip) {
                     tooltip = document.createElement('div');
                     tooltip.id = ID_TEACHER_TOOLTIP;
                     document.body.appendChild(tooltip);
                 }
-                const review = teacherReviews.get(teacherName);
-                if (review) {
-                    tooltip.innerHTML = buildTeacherTooltipHtml(review);
-                } else {
-                    tooltip.innerHTML = `<div class="tooltip-empty">${getSvgIcon('circle-minus', { size: 14 })}<span>Отзывы об этом преподавателе отсутствуют</span></div>`;
-                }
+
+                tooltip.innerHTML = buildTeacherTooltipHtml(review);
                 positionTeacherTooltip(tooltip, e.currentTarget || div);
             });
-            div.addEventListener('mouseleave', () => qs(`#${ID_TEACHER_TOOLTIP}`)?.remove());
+
+            div.addEventListener('mouseleave', removeTeacherTooltip);
             div.setAttribute('data-enhanced-teacher', 'true');
         });
     };
@@ -4458,6 +4532,457 @@
         }
         return true;
     };
+
+    // --- 7.2. Встроенная форма анонимного отзыва о преподавателе ---
+    const REVIEW_SENTIMENT_OPTIONS = [
+        { value: 'pos', label: 'Положительная', icon: 'thumbs-up', activeClass: 'is-pos' },
+        { value: 'mix', label: 'Смешанная', icon: 'circle-minus', activeClass: 'is-mix' },
+        { value: 'neg', label: 'Отрицательная', icon: 'thumbs-down', activeClass: 'is-neg' }
+    ];
+
+    /**
+     * Закрывает модальное окно отправки отзыва и освобождает глобальные обработчики.
+     */
+    const closeTeacherReviewModal = () => {
+        if (typeof activeReviewModalCleanup === 'function') {
+            const cleanup = activeReviewModalCleanup;
+            activeReviewModalCleanup = null;
+            cleanup();
+        }
+        qs(`#${ID_REVIEW_MODAL_OVERLAY}`)?.remove();
+    };
+
+    const REVIEW_SUBMIT_TIMEOUT_MS = 10000;
+
+    /**
+     * Отправляет строго обезличенный отзыв на единый Google Apps Script вебхук с таймаутом.
+     * @param {Object} payload
+     * @returns {Promise<boolean>}
+     */
+    const sendTeacherReviewPayload = async (payload) => {
+        const webhookUrl = resolveSafeSurveyWebhookUrl(surveyConfig?.webhookUrl);
+        if (!webhookUrl) return false;
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            throw new Error('offline');
+        }
+
+        const startedAt = Date.now();
+        const controller = typeof AbortController === 'function' ? new AbortController() : null;
+        const timeoutId = controller
+            ? setTimeout(() => {
+                if (Date.now() - startedAt >= REVIEW_SUBMIT_TIMEOUT_MS - 100) {
+                    controller.abort();
+                }
+            }, REVIEW_SUBMIT_TIMEOUT_MS)
+            : null;
+
+        try {
+            const fetchOptions = {
+                method: 'POST',
+                mode: 'no-cors',
+                credentials: 'omit',
+                referrerPolicy: 'no-referrer',
+                headers: {
+                    'Content-Type': 'text/plain'
+                },
+                body: JSON.stringify(payload)
+            };
+            if (controller) {
+                fetchOptions.signal = controller.signal;
+            }
+            await nativeFetch.call(window, webhookUrl, fetchOptions);
+            logger.survey(`Анонимный отзыв отправлен в очередь модерации (sentiment="${payload.sentiment}").`);
+            return true;
+        } finally {
+            if (timeoutId) clearTimeout(timeoutId);
+        }
+    };
+
+    /**
+     * Формирует HTML-разметку модального окна отзыва и двухуровневого блока доверия.
+     */
+    const formatReviewWaitTime = (ms) => {
+        const totalSec = Math.max(1, Math.ceil(ms / 1000));
+        if (totalSec < 60) return `${totalSec} сек.`;
+        const totalMin = Math.ceil(totalSec / 60);
+        if (totalMin < 60) return `${totalMin} мин.`;
+        const totalHours = Math.ceil(totalMin / 60);
+        return `${totalHours} ч.`;
+    };
+
+    const buildTeacherReviewModalHtml = ({ teacherFio, discipline, guardState }) => {
+        const minLen = sharedUtils?.REVIEW_TEXT_MIN_LENGTH || 25;
+        const maxLen = sharedUtils?.REVIEW_TEXT_MAX_LENGTH || 500;
+        const quickTags = sharedUtils?.REVIEW_QUICK_TAGS || [];
+
+        const sentimentHtml = REVIEW_SENTIMENT_OPTIONS.map(opt => `
+            <button type="button" class="mse-review-sentiment-btn" data-sentiment="${opt.value}" data-active-class="${opt.activeClass}">
+                ${getSvgIcon(opt.icon, { size: 13, strokeWidth: 2.1 })}
+                <span>${escapeHtml(opt.label)}</span>
+            </button>
+        `).join('');
+
+        const tagsHtml = quickTags.map(tag => `
+            <button type="button" class="mse-review-tag-btn" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>
+        `).join('');
+
+        const teacherWaitLabel = guardState?.teacherCooldownRemainingMs > 0
+            ? formatReviewWaitTime(guardState.teacherCooldownRemainingMs)
+            : '6 ч.';
+
+        const guardWarning = guardState?.alreadyReviewed
+            ? `Отзыв об этом преподавателе недавно уже отправлялся. Повторно отправить можно через ${teacherWaitLabel} — это защищает базу от случайных дублей.`
+            : (guardState?.cooldownRemainingMs > 0
+                ? `Небольшая пауза между отправками: подождите ${Math.ceil(guardState.cooldownRemainingMs / 1000)} сек. перед следующим отзывом.`
+                : '');
+
+        const guardHtml = guardWarning
+            ? `<div class="mse-review-guard-alert">${escapeHtml(guardWarning)}</div>`
+            : '';
+
+        const disciplineHtml = discipline
+            ? `<div class="mse-review-teacher-disc">Предмет: ${escapeHtml(discipline)}</div>`
+            : '';
+
+        return `
+            <div id="mse-review-modal-card" role="dialog" aria-modal="true" aria-labelledby="mse-review-modal-title">
+                <div id="mse-review-modal-header">
+                    <div>
+                        <div id="mse-review-modal-title" class="mse-review-modal-title">Отзыв о преподавателе</div>
+                        <div class="mse-review-modal-subtitle">Анонимно · попадёт в базу после проверки</div>
+                    </div>
+                    <button type="button" class="sc-close" id="mse-review-close-btn" title="Закрыть">
+                        ${getSvgIcon('x', { size: 15 })}
+                    </button>
+                </div>
+
+                <div id="mse-review-body-wrap">
+                    <div id="mse-review-modal-body">
+                        <div class="mse-review-teacher-box">
+                        <div class="mse-review-teacher-top">
+                            <span class="mse-review-teacher-name">${escapeHtml(teacherFio)}</span>
+                            <span class="mse-review-fio-lock">${SVG_LOCK}<span>определено автоматически</span></span>
+                        </div>
+                        ${disciplineHtml}
+                    </div>
+
+                    ${guardHtml}
+
+                    <div class="mse-review-field">
+                        <div class="mse-review-label">Общее впечатление</div>
+                        <div class="mse-review-sentiments">${sentimentHtml}</div>
+                    </div>
+
+                    <div class="mse-review-field">
+                        <div class="mse-review-label">Короткие теги (по желанию, до 5)</div>
+                        <div class="mse-review-tags">${tagsHtml}</div>
+                    </div>
+
+                    <div class="mse-review-field">
+                        <div class="mse-review-label-row">
+                            <span class="mse-review-label">Ваш отзыв по делу</span>
+                            <span id="mse-review-char-count" class="mse-review-char-count">0 / ${maxLen}</span>
+                        </div>
+                        <textarea id="mse-review-textarea" class="mse-review-textarea" maxlength="${maxLen}" placeholder="Как объясняет материал, строгость на зачётах/экзаменах, автоматы, посещаемость (от ${minLen} символов, без мата и ссылок)"></textarea>
+                        <div id="mse-review-error" class="mse-review-error"></div>
+                    </div>
+
+                    <div class="mse-trust-banner">
+                        <div class="mse-trust-title">${SVG_SHIELD_CHECK}<span>Почему форма здесь, а не в Google Форме</span></div>
+                        <ul class="mse-trust-list">
+                            <li><b>Почему не Google Форма:</b> в открытой Google Форме легко накрутить кучу фейковых отзывов, а если включить защиту от накрутки — она заставляет входить в личный Google-аккаунт (анонимность теряется). Здесь антиспам работает без входа в аккаунт, а ФИО преподавателя и предмет подставляются точно из расписания.</li>
+                            <li><b>Что мы получаем от вас:</b> только то, что вы выбрали в этом окне — ФИО преподавателя, предмет, оценку, теги и сам текст. Ваше имя, группа и ID Модеуса не читаются и не отправляются, а разные отзывы никак не связаны между собой.</li>
+                            <li><b>Почему отзыв появится не сразу:</b> сначала он попадает в закрытую очередь проверки (фильтруем мат, оскорбления и фейк-накрутки) и публикуется в следующем обновлении базы.</li>
+                        </ul>
+                        <details class="mse-trust-advanced">
+                            <summary>Для прошаренных: как перепроверить это самому через F12</summary>
+                            <div class="mse-trust-faq">
+                                <div class="mse-trust-faq-item">
+                                    <b>Как проверить исходящий запрос в браузере (F12)?</b>
+                                    <span>Откройте <b>F12 → Network</b> (включите <i>Preserve log</i>) и нажмите «Отправить» — появится запрос к <code>script.google.com</code>. Во вкладке <b>Payload</b> будут только поля из предпросмотра ниже (без вашего имени, ID студента и группы). Во вкладке <b>Request Headers</b> не будет ни <code>Cookie</code> (сессия Google отрезана), ни <code>Referer</code> (адрес страницы не уходит). Код расширения открыт без минификации — его можно прочитать в папке расширения или на GitHub.</span>
+                                </div>
+                                <div class="mse-trust-faq-item">
+                                    <b>А что видит сервер таблицы Google?</b>
+                                    <span>Сам серверный код скрипта Google через F12 проверить нельзя. Но по правилам платформы Google веб-обработчики таблиц не получают от Google ни HTTP-заголовки запроса, ни ваш IP-адрес — туда приходит только тот JSON, который ушёл из браузера.</span>
+                                </div>
+                                <div class="mse-trust-faq-item">
+                                    <b>Как защищаетесь от ботов и накруток без аккаунта?</b>
+                                    <span>При нажатии «Отправить» браузер за доли секунды решает небольшую локальную проверку от ботов (вместо сторонней капчи с трекерами), локально ставится временная пауза (60 сек между отзывами и 6 ч на одного преподавателя) от случайных дублей, а сервер ограничивает всплески отправок на одного преподавателя.</span>
+                                </div>
+                                <div class="mse-review-json-wrap">
+                                    <div class="mse-review-json-label">Точный пакет данных, который уйдёт при отправке:</div>
+                                    <pre id="mse-review-json-preview" class="mse-review-json-preview"></pre>
+                                </div>
+                            </div>
+                        </details>
+                    </div>
+                    </div>
+                </div>
+
+                <div id="mse-review-modal-footer">
+                    <button type="button" class="btn-secondary" id="mse-review-cancel-btn">Отмена</button>
+                    <button type="button" class="btn-main" id="mse-review-submit-btn" disabled>
+                        ${SVG_PEN_LINE}
+                        <span>Отправить анонимно</span>
+                    </button>
+                </div>
+            </div>
+        `;
+    };
+
+    const bindTeacherReviewModalEvents = ({ overlay, teacherFio, discipline, guardState }) => {
+        const state = {
+            sentiment: '',
+            selectedTags: [],
+            text: '',
+            isSubmitting: false
+        };
+
+        const bodyEl = qs('#mse-review-modal-body', overlay);
+        const textarea = qs('#mse-review-textarea', overlay);
+        const charCountEl = qs('#mse-review-char-count', overlay);
+        const errorEl = qs('#mse-review-error', overlay);
+        const submitBtn = qs('#mse-review-submit-btn', overlay);
+        const previewEl = qs('#mse-review-json-preview', overlay);
+        const sentimentButtons = qsa('.mse-review-sentiment-btn', overlay);
+        const tagButtons = qsa('.mse-review-tag-btn', overlay);
+
+        const reviewScrollbar = (bodyEl && typeof window.MSE_attachSmoothScrollbar === 'function')
+            ? window.MSE_attachSmoothScrollbar(bodyEl)
+            : null;
+        const syncReviewScrollbar = () => {
+            if (!reviewScrollbar) return;
+            reviewScrollbar.update();
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => reviewScrollbar.update());
+            }
+        };
+
+        const refreshUiState = () => {
+            if (charCountEl) {
+                const maxLen = sharedUtils?.REVIEW_TEXT_MAX_LENGTH || 500;
+                charCountEl.textContent = `${state.text.length} / ${maxLen}`;
+            }
+
+            const validation = sharedUtils?.validateTeacherReviewInput
+                ? sharedUtils.validateTeacherReviewInput({
+                    teacherFio,
+                    sentiment: state.sentiment,
+                    tags: state.selectedTags,
+                    text: state.text
+                })
+                : { ok: Boolean(state.sentiment && state.text.trim().length >= 25), error: '' };
+
+            const hasGuardBlock = Boolean(guardState?.alreadyReviewed || guardState?.cooldownRemainingMs > 0);
+            const hasTyped = state.text.trim().length > 0;
+            if (errorEl) {
+                errorEl.textContent = (!validation.ok && hasTyped && !hasGuardBlock) ? validation.error : '';
+            }
+            if (submitBtn) {
+                submitBtn.disabled = state.isSubmitting || hasGuardBlock || !validation.ok;
+            }
+            if (previewEl && sharedUtils?.buildAnonymousReviewPayload) {
+                const previewObj = sharedUtils.buildAnonymousReviewPayload({
+                    teacherFio,
+                    discipline,
+                    sentiment: state.sentiment,
+                    tags: state.selectedTags,
+                    text: state.text,
+                    clientVersion: CURRENT_VERSION
+                });
+                previewEl.textContent = JSON.stringify(previewObj, null, 2);
+            }
+            syncReviewScrollbar();
+        };
+
+        qs('.mse-trust-advanced', overlay)?.addEventListener('toggle', syncReviewScrollbar);
+
+        sentimentButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const chosen = btn.dataset.sentiment || btn.getAttribute('data-sentiment') || '';
+                state.sentiment = chosen;
+                sentimentButtons.forEach(item => {
+                    const cls = item.dataset.activeClass || item.getAttribute('data-active-class') || '';
+                    const isSelected = (item.dataset.sentiment || item.getAttribute('data-sentiment')) === chosen;
+                    item.classList.toggle('selected', isSelected);
+                    if (cls) item.classList.toggle(cls, isSelected);
+                });
+                refreshUiState();
+            });
+        });
+
+        tagButtons.forEach(btn => {
+            btn.addEventListener('click', () => {
+                const tag = btn.dataset.tag || btn.getAttribute('data-tag') || '';
+                if (!tag) return;
+                const idx = state.selectedTags.indexOf(tag);
+                if (idx >= 0) {
+                    state.selectedTags.splice(idx, 1);
+                    btn.classList.remove('selected');
+                } else if (state.selectedTags.length < 5) {
+                    state.selectedTags.push(tag);
+                    btn.classList.add('selected');
+                }
+                refreshUiState();
+            });
+        });
+
+        textarea?.addEventListener('input', (event) => {
+            const maxLen = sharedUtils?.REVIEW_TEXT_MAX_LENGTH || 500;
+            state.text = String(event.target?.value ?? textarea.value ?? '').slice(0, maxLen);
+            refreshUiState();
+        });
+
+        qs('#mse-review-close-btn', overlay)?.addEventListener('click', closeTeacherReviewModal);
+        qs('#mse-review-cancel-btn', overlay)?.addEventListener('click', closeTeacherReviewModal);
+        overlay.addEventListener('click', (event) => {
+            if (event.target === overlay && !state.isSubmitting) {
+                closeTeacherReviewModal();
+            }
+        });
+
+        const handleEscapeKey = (event) => {
+            if (event.key === 'Escape' && !state.isSubmitting) {
+                closeTeacherReviewModal();
+            }
+        };
+        document.addEventListener('keydown', handleEscapeKey);
+        activeReviewModalCleanup = () => {
+            document.removeEventListener('keydown', handleEscapeKey);
+            reviewScrollbar?.destroy?.();
+        };
+
+        submitBtn?.addEventListener('click', async () => {
+            if (state.isSubmitting) return;
+            const liveGuard = sharedUtils?.getLocalReviewGuardState
+                ? sharedUtils.getLocalReviewGuardState(teacherFio)
+                : { alreadyReviewed: false, cooldownRemainingMs: 0 };
+            if (liveGuard.alreadyReviewed || liveGuard.cooldownRemainingMs > 0) {
+                refreshUiState();
+                return;
+            }
+
+            const validation = sharedUtils?.validateTeacherReviewInput
+                ? sharedUtils.validateTeacherReviewInput({
+                    teacherFio,
+                    sentiment: state.sentiment,
+                    tags: state.selectedTags,
+                    text: state.text
+                })
+                : { ok: true, normalized: { teacherFio, sentiment: state.sentiment, tags: state.selectedTags, text: state.text.trim() } };
+
+            if (!validation.ok) {
+                if (errorEl) errorEl.textContent = validation.error;
+                return;
+            }
+
+            state.isSubmitting = true;
+            submitBtn.disabled = true;
+            const btnLabelEl = qs('span', submitBtn);
+            if (btnLabelEl) btnLabelEl.textContent = 'Отправка...';
+
+            try {
+                const pow = sharedUtils?.computeReviewPow
+                    ? await sharedUtils.computeReviewPow({
+                        teacherFio: validation.normalized.teacherFio,
+                        text: validation.normalized.text
+                    })
+                    : { powBucket: '', powNonce: '0' };
+
+                const payload = sharedUtils?.buildAnonymousReviewPayload
+                    ? sharedUtils.buildAnonymousReviewPayload({
+                        teacherFio: validation.normalized.teacherFio,
+                        discipline,
+                        sentiment: validation.normalized.sentiment,
+                        tags: validation.normalized.tags,
+                        text: validation.normalized.text,
+                        clientVersion: CURRENT_VERSION,
+                        pow
+                    })
+                    : {
+                        kind: 'teacher_review',
+                        teacherFio: validation.normalized.teacherFio,
+                        discipline,
+                        sentiment: validation.normalized.sentiment,
+                        tags: validation.normalized.tags,
+                        text: validation.normalized.text,
+                        powBucket: pow.powBucket,
+                        powNonce: pow.powNonce,
+                        clientVersion: CURRENT_VERSION
+                    };
+
+                if (previewEl) previewEl.textContent = JSON.stringify(payload, null, 2);
+                await sendTeacherReviewPayload(payload);
+                sharedUtils?.markTeacherReviewedLocally?.(validation.normalized.teacherFio);
+                closeTeacherReviewModal();
+                showToast('Спасибо! Отзыв анонимно отправлен на проверку перед публикацией.', 'success');
+            } catch (err) {
+                logger.warn('Ошибка отправки отзыва:', err);
+                state.isSubmitting = false;
+                if (btnLabelEl) btnLabelEl.textContent = 'Отправить анонимно';
+                refreshUiState();
+                const isOfflineOrAbort = err?.message === 'offline' || err?.name === 'AbortError' ||
+                    (typeof navigator !== 'undefined' && navigator.onLine === false);
+                showToast(
+                    isOfflineOrAbort
+                        ? 'Нет стабильного интернета. Отзыв не отправлен — текст сохранён, попробуйте позже.'
+                        : 'Не удалось отправить отзыв. Проверьте соединение и попробуйте позже.',
+                    'error'
+                );
+            }
+        });
+
+        refreshUiState();
+    };
+
+    /**
+     * Открывает встроенную модалку анонимного отзыва с автоматическим ФИО преподавателя.
+     * @param {{ teacherFio: string, discipline?: string }} params
+     * @returns {boolean}
+     */
+    const openTeacherReviewModal = ({ teacherFio = '', discipline = '' } = {}) => {
+        const displayFio = sharedUtils?.normalizeDisplayFio
+            ? sharedUtils.normalizeDisplayFio(teacherFio)
+            : String(teacherFio || '').trim().replace(/\s+/g, ' ');
+        const isFioOk = sharedUtils?.isValidTeacherFioFormat
+            ? sharedUtils.isValidTeacherFioFormat(displayFio)
+            : displayFio.split(' ').length >= 2;
+
+        if (!isFioOk) {
+            showToast('Не удалось определить корректное ФИО преподавателя для отзыва.', 'warning');
+            return false;
+        }
+
+        closeTeacherReviewModal();
+        const guardState = sharedUtils?.getLocalReviewGuardState
+            ? sharedUtils.getLocalReviewGuardState(displayFio)
+            : { alreadyReviewed: false, cooldownRemainingMs: 0 };
+
+        const overlay = document.createElement('div');
+        overlay.id = ID_REVIEW_MODAL_OVERLAY;
+        overlay.innerHTML = buildTeacherReviewModalHtml({
+            teacherFio: displayFio,
+            discipline: String(discipline || '').trim(),
+            guardState
+        });
+        document.body.appendChild(overlay);
+        bindTeacherReviewModalEvents({
+            overlay,
+            teacherFio: displayFio,
+            discipline: String(discipline || '').trim(),
+            guardState
+        });
+        return true;
+    };
+
+    const handleOpenReviewFormEvent = (event) => {
+        const detail = event?.detail || {};
+        openTeacherReviewModal({
+            teacherFio: detail.teacherFio || '',
+            discipline: detail.discipline || ''
+        });
+    };
+    document.addEventListener('mse:open-review-form', handleOpenReviewFormEvent);
 
     let lastCalendarParam = null;
     const processUrlChange = () => {

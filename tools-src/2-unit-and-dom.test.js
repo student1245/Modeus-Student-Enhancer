@@ -157,8 +157,19 @@ class MockElement {
                 const titleMatch = rawAttrs.match(/\btitle=["']([^"']+)["']/i);
                 if (titleMatch) childEl.setAttribute('title', titleMatch[1]);
 
-                const actionMatch = rawAttrs.match(/\bdata-action=["']([^"']+)["']/i);
-                if (actionMatch) childEl.dataset.action = actionMatch[1];
+                const dataAttrRe = /\b(data-[a-z0-9-]+)=["']([^"']*)["']/gi;
+                let dataAttrMatch;
+                while ((dataAttrMatch = dataAttrRe.exec(rawAttrs)) !== null) {
+                    childEl.setAttribute(dataAttrMatch[1], dataAttrMatch[2]);
+                }
+
+                const maxLenMatch = rawAttrs.match(/\bmaxlength=["'](\d+)["']/i);
+                if (maxLenMatch) childEl.setAttribute('maxlength', maxLenMatch[1]);
+
+                if (/\bdisabled(?:\s|=|$)/i.test(rawAttrs)) {
+                    childEl.disabled = true;
+                    childEl.setAttribute('disabled', '');
+                }
 
                 const styleMatch = rawAttrs.match(/\bstyle=["']([^"']+)["']/i);
                 if (styleMatch) {
@@ -274,6 +285,7 @@ class MockElement {
             type: 'click',
             target: this,
             cancelBubble: false,
+            preventDefault() {},
             stopPropagation() { this.cancelBubble = true; },
             composedPath: () => {
                 const path = [];
@@ -352,23 +364,45 @@ class MockElement {
             return true;
         };
 
+        const matchesChain = (targetEl, tokens, idx) => {
+            let curr = targetEl;
+            let pos = idx;
+            while (pos >= 0) {
+                const tok = tokens[pos];
+                if (tok === '>') {
+                    pos--;
+                    if (pos < 0 || !curr.parentElement || !matchesSingle(curr.parentElement, tokens[pos])) return false;
+                    curr = curr.parentElement;
+                    pos--;
+                    continue;
+                }
+                if (pos === idx) {
+                    if (!matchesSingle(curr, tok)) return false;
+                    pos--;
+                    continue;
+                }
+                let anc = curr.parentElement;
+                let found = null;
+                while (anc && anc !== this.parentElement) {
+                    if (matchesSingle(anc, tok)) {
+                        found = anc;
+                        break;
+                    }
+                    anc = anc.parentElement;
+                }
+                if (!found) return false;
+                curr = found;
+                pos--;
+            }
+            return true;
+        };
+
         const traverse = (el) => {
             for (const child of el.children) {
                 if (parts.length === 1) {
                     if (matchesSingle(child, parts[0])) results.push(child);
-                } else {
-                    if (matchesSingle(child, parts[parts.length - 1])) {
-                        let ancestor = child.parentElement;
-                        let matched = false;
-                        while (ancestor && ancestor !== el.parentElement) {
-                            if (matchesSingle(ancestor, parts[0])) {
-                                matched = true;
-                                break;
-                            }
-                            ancestor = ancestor.parentElement;
-                        }
-                        if (matched) results.push(child);
-                    }
+                } else if (matchesChain(child, parts, parts.length - 1)) {
+                    results.push(child);
                 }
                 traverse(child);
             }
@@ -1625,9 +1659,49 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
             assert.ok(neuHtml.includes('rating-neu'));
             assert.ok(neuHtml.includes('Нейтральная'));
 
-            const noneHtml = hooks.getTeacherRatingBadgeHtml('Неизвестный Преподаватель');
+            const noneHtml = hooks.getTeacherRatingBadgeHtml('Неизвестный Преподаватель', 'Волейбол');
             assert.ok(noneHtml.includes('rating-none'));
             assert.ok(noneHtml.includes('Нет отзывов'));
+            assert.ok(noneHtml.includes('data-action="open-review-form"'), 'Для преподавателя без отзыва должна рендериться кнопка "Оставить"');
+            assert.ok(noneHtml.includes('data-sport="Волейбол"'));
+
+            const unknownHtml = hooks.getTeacherRatingBadgeHtml('Не указан', 'Волейбол');
+            assert.ok(!unknownHtml.includes('open-review-form'), 'Для заглушки "Не указан" кнопка отзыва рендериться не должна');
+            assert.ok(!posHtml.includes('open-review-form'), 'При наличии отзыва кнопка добавления не должна рендериться');
+        });
+
+        test('pe-module: клик по кнопке "Оставить" диспатчит событие mse:open-review-form', () => {
+            env.CustomEvent = CustomEvent;
+            let capturedDetail = null;
+            env.document.addEventListener('mse:open-review-form', (event) => {
+                capturedDetail = event.detail;
+            });
+
+            env.MSE_PE.openModal([], {}, 'camp1', 'stud1', new Map());
+            const modalBody = env.document.getElementById('mse-pe-modal-body');
+            assert.ok(modalBody, '#mse-pe-modal-body должен существовать после openModal');
+
+            const card = hooks.createSectionCardElement({
+                id: 'sec1',
+                secNum: '12',
+                avail: 5,
+                total: 10,
+                campus: 'Олимпия',
+                address: '',
+                mapLink: '',
+                prof: 'Куликов Алексей Сергеевич',
+                sport: 'Плавание',
+                enrolled: false
+            });
+            modalBody.appendChild(card);
+
+            const addBtn = card.querySelector('[data-action="open-review-form"]');
+            assert.ok(addBtn, 'На карточке преподавателя без отзыва должна быть кнопка open-review-form');
+            addBtn.click();
+
+            assert.ok(capturedDetail, 'Событие mse:open-review-form должно быть отправлено');
+            assert.strictEqual(capturedDetail.teacherFio, 'Куликов Алексей Сергеевич');
+            assert.strictEqual(capturedDetail.discipline, 'Физкультура: Плавание');
         });
 
         test('getTeacherRatingBadgeHtml и formatTeacherReviewBoxHtml: устойчивы к е/ё и пробелам в обе стороны', () => {
@@ -2441,6 +2515,200 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
             const otherLater = shared.getLocalReviewGuardState('Иванов Иван Иванович', 1_061_000, store);
             assert.strictEqual(otherLater.alreadyReviewed, false);
             assert.strictEqual(otherLater.cooldownRemainingMs, 0);
+        });
+
+        test('injected.js: пустой тултип, 2-уровневый блок доверия, живой JSON, fetch (no cookies/referer) и очистка stopAndCleanUp', async () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/');
+            env.CustomEvent = CustomEvent;
+            env.Request = Request;
+
+            const fetchCalls = [];
+            env.fetch = async (url, opts) => {
+                fetchCalls.push({ url, opts });
+                return { ok: true, status: 0, text: async () => '' };
+            };
+
+            const hook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_REVIEW_TEST__ = {
+                    loadTeacherReviewsDatabase,
+                    enhanceTeacherTooltips,
+                    openTeacherReviewModal,
+                    closeTeacherReviewModal,
+                    stopAndCleanUp,
+                    DEFAULT_SURVEY_WEBHOOK_URL
+                };
+            }`;
+            executeScriptWithHook('src/injected.js', hook, env);
+            const hooks = env.__MSE_REVIEW_TEST__;
+
+            // Загружаем 1 существующий отзыв; второй преподаватель отсутствует в базе
+            const meta = env.document.createElement('meta');
+            meta.setAttribute('name', 'modeus-teacher-reviews');
+            meta.content = Buffer.from(JSON.stringify({
+                'Иванов Иван Иванович': { emoji: '👍', type: 'Положительная', review: '• Отличный.' }
+            }), 'utf8').toString('base64');
+            env.document.head.appendChild(meta);
+            hooks.loadTeacherReviewsDatabase();
+
+            // Имитируем .teachers-list в карточке пары
+            const list = env.document.createElement('ul');
+            list.className = 'teachers-list';
+            const li1 = env.document.createElement('li');
+            const rowWrap1 = env.document.createElement('div');
+            const teacher1 = env.document.createElement('div');
+            teacher1.textContent = 'Иванов Иван Иванович';
+            rowWrap1.appendChild(teacher1);
+            li1.appendChild(rowWrap1);
+
+            const li2 = env.document.createElement('li');
+            const rowWrap2 = env.document.createElement('div');
+            const teacher2 = env.document.createElement('div');
+            teacher2.textContent = 'Смирнова Елена Викторовна';
+            rowWrap2.appendChild(teacher2);
+            li2.appendChild(rowWrap2);
+
+            list.appendChild(li1);
+            list.appendChild(li2);
+            env.document.body.appendChild(list);
+
+            hooks.enhanceTeacherTooltips();
+
+            assert.strictEqual(teacher1.classList.contains('mse-teacher-empty'), false, 'Для известного преподавателя чип не добавляется');
+            assert.strictEqual(teacher1.querySelector('.mse-teacher-add-chip'), null);
+            assert.strictEqual(teacher2.classList.contains('mse-teacher-empty'), true, 'Для неизвестного преподавателя добавляется mse-teacher-empty');
+            assert.ok(teacher2.querySelector('.mse-teacher-add-chip'), 'Должна появиться кнопка "Оставить отзыв"');
+
+            // Наведение на преподавателя без отзыва не показывает лишний тултип поверх уже видимой кнопки-чипа
+            teacher2.dispatchEvent({ type: 'mouseenter', target: teacher2, currentTarget: teacher2 });
+            assert.strictEqual(env.document.getElementById('teacher-tooltip'), null, 'Лишний тултип не должен всплывать, когда под именем уже есть кнопка');
+
+            // Наведение на преподавателя с отзывом показывает #teacher-tooltip в новом стиле (пилюля + буллиты), а mouseleave его скрывает
+            teacher1.dispatchEvent({ type: 'mouseenter', target: teacher1, currentTarget: teacher1 });
+            const ttHtml = env.document.getElementById('teacher-tooltip')?.innerHTML || '';
+            assert.ok(ttHtml.includes('mse-tt-rating-pill is-pos') && ttHtml.includes('Положительная'));
+            assert.ok(ttHtml.includes('mse-tt-bullets') && ttHtml.includes('<li>Отличный.</li>'));
+            assert.strictEqual(ttHtml.includes('• Отличный.'), false, 'Сырой символ буллита должен заменяться списком .mse-tt-bullets');
+            teacher1.dispatchEvent({ type: 'mouseleave', target: teacher1, currentTarget: teacher1 });
+            assert.strictEqual(env.document.getElementById('teacher-tooltip'), null);
+
+            // Открываем модалку кликом прямо по кнопке .mse-teacher-add-chip под именем преподавателя
+            const chipBtn = teacher2.querySelector('.mse-teacher-add-chip');
+            chipBtn.click();
+            const overlay = env.document.getElementById('mse-review-modal-overlay');
+            assert.ok(overlay, 'Модальное окно формы должно открыться');
+            assert.ok(env.document.getElementById('mse-review-modal-header'), 'Должна присутствовать фиксированная шапка модалки');
+            assert.ok(env.document.getElementById('mse-review-modal-body'), 'Должно присутствовать прокручиваемое тело модалки');
+            assert.ok(env.document.getElementById('mse-review-modal-footer'), 'Должен присутствовать футер модалки');
+            assert.ok(overlay.innerHTML.includes('Смирнова Елена Викторовна'));
+            assert.ok(overlay.innerHTML.includes('mse-trust-banner'), 'Уровень 1 блока доверия должен присутствовать');
+            assert.ok(overlay.innerHTML.includes('mse-trust-advanced'), 'Уровень 2 (спойлер для прошаренных) должен присутствовать');
+            assert.ok(overlay.innerHTML.includes('Google Форм'), 'В блоке доверия должно быть понятно объяснено, почему здесь, а не Google Форма');
+            ['doPost', 'mse_reviewed_teachers', 'shared-utils', 'credentials'].forEach(internalName => {
+                assert.strictEqual(
+                    overlay.innerHTML.includes(internalName),
+                    false,
+                    `Пользовательский текст модалки не должен содержать внутренний идентификатор "${internalName}"`
+                );
+            });
+
+            // Выбираем оценку, тег и вводим отзыв
+            const posBtn = overlay.querySelector('[data-sentiment="pos"]');
+            posBtn.click();
+            const tagBtn = overlay.querySelector('.mse-review-tag-btn');
+            tagBtn.click();
+
+            const textarea = env.document.getElementById('mse-review-textarea');
+            const reviewText = 'Отлично объясняет на парах, вопросы на зачёте строго по пройденным темам.';
+            textarea.value = reviewText;
+            textarea.dispatchEvent({ type: 'input', target: textarea });
+
+            // Проверяем, что живой JSON preview обновился и не содержит PII
+            const previewEl = env.document.getElementById('mse-review-json-preview');
+            const previewJson = JSON.parse(previewEl.textContent);
+            assert.strictEqual(previewJson.teacherFio, 'Смирнова Елена Викторовна');
+            assert.strictEqual(previewJson.sentiment, 'pos');
+            assert.strictEqual(previewJson.text, reviewText);
+            assert.strictEqual(previewJson.personId, undefined);
+            assert.strictEqual(previewJson.installId, undefined);
+
+            // Отправляем отзыв и ждём вызова к вебхуку Google Apps Script (игнорируя фоновый запрос checkExtensionUpdate к GitHub)
+            const submitBtn = env.document.getElementById('mse-review-submit-btn');
+            assert.strictEqual(submitBtn.disabled, false);
+            submitBtn.click();
+            const getReviewCalls = () => fetchCalls.filter(c => String(c.url).includes('script.google.com'));
+            const deadline = Date.now() + 3000;
+            while (getReviewCalls().length === 0 && Date.now() < deadline) {
+                await new Promise(r => setTimeout(r, 25));
+            }
+
+            const reviewCalls = getReviewCalls();
+            assert.strictEqual(reviewCalls.length, 1, 'Отзыв должен уйти ровно 1 POST-запросом на вебхук');
+            assert.strictEqual(reviewCalls[0].url, hooks.DEFAULT_SURVEY_WEBHOOK_URL);
+            assert.strictEqual(reviewCalls[0].opts.mode, 'no-cors');
+            assert.strictEqual(reviewCalls[0].opts.credentials, 'omit');
+            assert.strictEqual(reviewCalls[0].opts.referrerPolicy, 'no-referrer');
+            assert.strictEqual(reviewCalls[0].opts.headers['Content-Type'], 'text/plain');
+
+            const sentBody = JSON.parse(reviewCalls[0].opts.body);
+            assert.strictEqual(sentBody.kind, 'teacher_review');
+            assert.strictEqual(sentBody.teacherFio, 'Смирнова Елена Викторовна');
+            assert.strictEqual(sentBody.sentiment, 'pos');
+            assert.strictEqual(sentBody.text, reviewText);
+            assert.match(sentBody.powNonce, /^\d+$/);
+            assert.strictEqual(env.document.getElementById('mse-review-modal-overlay'), null, 'После отправки модалка закрывается');
+
+            // Проверяем временную паузу 6ч без фразы "с этого браузера" + очистку тултипа/формы stopAndCleanUp()
+            hooks.openTeacherReviewModal({ teacherFio: 'Смирнова Елена Викторовна' });
+            const reopened = env.document.getElementById('mse-review-modal-overlay');
+            assert.ok(reopened.innerHTML.includes('mse-review-guard-alert'), 'При повторном открытии должен показываться guard-баннер');
+            assert.ok(reopened.innerHTML.includes('через '), 'Предупреждение должно указывать, через сколько можно отправить снова');
+            assert.strictEqual(reopened.innerHTML.includes('с этого браузера'), false, 'В предупреждении не должно быть намёка на трекинг браузера');
+            assert.strictEqual(env.document.getElementById('mse-review-submit-btn').disabled, true);
+
+            teacher1.dispatchEvent({ type: 'mouseenter', target: teacher1, currentTarget: teacher1 });
+            assert.ok(env.document.getElementById('teacher-tooltip'));
+            hooks.stopAndCleanUp();
+            assert.strictEqual(env.document.getElementById('mse-review-modal-overlay'), null, 'stopAndCleanUp должен удалять модалку отзыва');
+            assert.strictEqual(env.document.getElementById('teacher-tooltip'), null, 'stopAndCleanUp должен удалять тултип');
+            assert.strictEqual(teacher2.querySelector('.mse-teacher-add-chip'), null, 'stopAndCleanUp должен убирать кнопки добавления отзывов');
+        });
+
+        test('injected.js: при потере интернета отзыв НЕ засчитывается, модалка и текст сохраняются для повторной отправки', async () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/');
+            env.CustomEvent = CustomEvent;
+            env.Request = Request;
+            env.AbortController = AbortController;
+
+            env.fetch = async () => {
+                throw new Error('Failed to fetch');
+            };
+
+            const hook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_REVIEW_OFFLINE__ = { openTeacherReviewModal };
+            }`;
+            executeScriptWithHook('src/injected.js', hook, env);
+
+            env.__MSE_REVIEW_OFFLINE__.openTeacherReviewModal({ teacherFio: 'Кузнецова Анна Сергеевна' });
+            const overlay = env.document.getElementById('mse-review-modal-overlay');
+            overlay.querySelector('[data-sentiment="mix"]').click();
+            const textarea = env.document.getElementById('mse-review-textarea');
+            const typedText = 'Средняя сложность сдачи, главное сдавать лабораторные вовремя без опозданий.';
+            textarea.value = typedText;
+            textarea.dispatchEvent({ type: 'input', target: textarea });
+
+            const submitBtn = env.document.getElementById('mse-review-submit-btn');
+            submitBtn.click();
+            const deadline = Date.now() + 3000;
+            while (submitBtn.disabled && Date.now() < deadline) {
+                await new Promise(r => setTimeout(r, 25));
+            }
+
+            assert.ok(env.document.getElementById('mse-review-modal-overlay'), 'При ошибке сети модалка должна оставаться открытой');
+            assert.strictEqual(submitBtn.disabled, false, 'Кнопка отправки должна разблокироваться для повторной попытки');
+            assert.strictEqual(env.localStorage.getItem('mse_reviewed_teachers'), null, 'Неудачная отправка не должна блокировать преподавателя локально');
+            assert.strictEqual(env.document.getElementById('mse-review-textarea').value, typedText, 'Введённый текст должен сохраниться');
         });
     });
 

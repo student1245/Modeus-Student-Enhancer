@@ -1023,10 +1023,17 @@ window.MSE_PE = (function () {
         `;
     }
 
-    function getTeacherRatingBadgeHtml(prof) {
+    function getTeacherRatingBadgeHtml(prof, sportName = '') {
         const rev = getTeacherReview(prof);
         if (!rev) {
-            return '<span class="rating-none">Нет отзывов</span>';
+            const canSubmitReview = prof && prof !== 'Не указан' &&
+                (!sharedUtils?.isValidTeacherFioFormat || sharedUtils.isValidTeacherFioFormat(prof));
+            if (!canSubmitReview) {
+                return '<span class="rating-none">Нет отзывов</span>';
+            }
+            const safeProfAttr = escapeHtml(prof);
+            const safeSportAttr = escapeHtml(sportName || '');
+            return `<button type="button" class="rating-none mse-pe-add-review-btn" data-action="open-review-form" data-teacher="${safeProfAttr}" data-sport="${safeSportAttr}" title="Анонимно оставить отзыв">${getSvgIcon('pen-line', { size: 11, strokeWidth: 2 })}<span>Нет отзывов · написать</span></button>`;
         }
         const type = (rev.type || '').trim();
         if (type === 'Положительная') {
@@ -1039,9 +1046,9 @@ window.MSE_PE = (function () {
         return `<span class="rating-badge rating-neu">${getSvgIcon('circle-minus', { size: 12, strokeWidth: 2.2 })} ${escapeHtml(label)}</span>`;
     }
 
-    function formatTeacherRowHtml(prof) {
+    function formatTeacherRowHtml(prof, sportName = '') {
         const safeProf = escapeHtml(prof || 'Не указан');
-        const badgeHtml = getTeacherRatingBadgeHtml(prof);
+        const badgeHtml = getTeacherRatingBadgeHtml(prof, sportName);
         return `
             <div class="info-row">
                 <div class="info-left">
@@ -1143,7 +1150,7 @@ window.MSE_PE = (function () {
         `;
 
         const locationHtml = formatLocationRowHtml(item.campus, item.address, item.mapLink);
-        const teacherHtml = formatTeacherRowHtml(item.prof);
+        const teacherHtml = formatTeacherRowHtml(item.prof, item.sport);
         const reviewBoxHtml = formatTeacherReviewBoxHtml(item.prof);
         const actionBtnHtml = getSectionActionBtnHtml(item);
 
@@ -1609,10 +1616,20 @@ window.MSE_PE = (function () {
         document.getElementById('mse-pe-modal-body')?.addEventListener('click', (event) => {
             const btn = event.target.closest('[data-action]');
             if (!btn || btn.disabled) return;
-            const { action, teamId, oldTeamId, targetModuleId } = btn.dataset;
+            const { action, teamId, oldTeamId, targetModuleId, teacher, sport } = btn.dataset;
             if (action === 'enroll') apiToggleAction(teamId, true);
             else if (action === 'unenroll') apiToggleAction(teamId, false);
             else if (action === 'swap') apiSwapAction(teamId, oldTeamId, targetModuleId);
+            else if (action === 'open-review-form') {
+                const detail = {
+                    teacherFio: teacher || btn.getAttribute('data-teacher') || '',
+                    discipline: (sport || btn.getAttribute('data-sport')) ? `Физкультура: ${sport || btn.getAttribute('data-sport')}` : 'Физкультура'
+                };
+                const evt = typeof CustomEvent === 'function'
+                    ? new CustomEvent('mse:open-review-form', { detail })
+                    : { type: 'mse:open-review-form', detail };
+                document.dispatchEvent(evt);
+            }
         });
     }
 
