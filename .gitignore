@@ -8,5 +8,6 @@ node_modules/
 
 .agents/
 .lore/
+.base-reviws/
 _metadata/
 TODO.md
