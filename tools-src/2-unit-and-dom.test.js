@@ -2267,6 +2267,59 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
             assert.strictEqual(env.localStorage.getItem('mse_auth_backup'), null, 'mse_auth_backup должен удаляться при отключении');
             assert.strictEqual(env.window.studentEnhancer, undefined, 'Событие mse:stop должно останавливать injected.js и удалять window.studentEnhancer');
         });
+
+        test('content.js: при смене версии расширения сбрасывает старый mse_reviews_cache и грузит локальный teacher_reviews.json', async () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/');
+            env.CustomEvent = CustomEvent;
+            env.chrome.runtime.onMessage = { addListener: () => {} };
+            env.chrome.storage.onChanged = { addListener: () => {} };
+            env.chrome.storage.sync.get = async () => ({ enabled: true });
+
+            const savedCache = {};
+            const oldCachedReviews = JSON.stringify({
+                'Старый Препод Кэшевич': { emoji: '🤔', type: 'Смешанная', review: '• Из старого кэша.' }
+            });
+            const freshBundledReviews = JSON.stringify({
+                'Новый Препод Версиевич': { emoji: '👍', type: 'Положительная', review: '• Из нового релиза.' }
+            });
+
+            env.chrome.storage.local.get = async () => ({
+                mse_reviews_cache: {
+                    timestamp: Date.now(),
+                    version: '2.2.5',
+                    text: oldCachedReviews
+                }
+            });
+            env.chrome.storage.local.set = async (patch) => {
+                Object.assign(savedCache, patch);
+            };
+            env.fetch = async (url) => {
+                if (String(url).startsWith('chrome-extension://mse/teacher_reviews.json')) {
+                    return { ok: true, status: 200, text: async () => freshBundledReviews };
+                }
+                if (String(url).startsWith('chrome-extension://mse/buildings.json')) {
+                    return { ok: true, status: 200, text: async () => '{}' };
+                }
+                return { ok: false, status: 503, text: async () => '' };
+            };
+
+            executeScriptWithHook('src/content.js', '', env);
+            const findReviewsMeta = () => env.document.head.children.find(
+                el => (el.name || el.getAttribute('name')) === 'modeus-teacher-reviews'
+            );
+            const deadline = Date.now() + 1500;
+            while (!findReviewsMeta() && Date.now() < deadline) {
+                await new Promise(r => setImmediate(r));
+            }
+
+            const meta = findReviewsMeta();
+            assert.ok(meta, 'content.js должен смонтировать meta[name="modeus-teacher-reviews"]');
+            const decoded = JSON.parse(Buffer.from(meta.content, 'base64').toString('utf8'));
+            assert.strictEqual(Boolean(decoded['Новый Препод Версиевич']), true, 'Должна загрузиться свежая база из локального пакета новой версии');
+            assert.strictEqual(Boolean(decoded['Старый Препод Кэшевич']), false, 'Кэш от прошлой версии 2.2.5 не должен переживать обновление');
+            assert.ok((meta.getAttribute('data-source') || '').includes('локальный пакет'));
+            assert.strictEqual(savedCache.mse_reviews_cache, undefined, 'Пока GitHub недоступен, старый невалидный кэш не должен перезаписывать локальный пакет');
+        });
     });
 
 });

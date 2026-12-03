@@ -45,6 +45,7 @@
   const RAW_URL = `https://raw.githubusercontent.com/${GITHUB_USER}/${GITHUB_REPO}/${GITHUB_BRANCH}`;
 
   const FETCH_TIMEOUT_MS = 2500;
+  const BUNDLE_VERSION = String(chrome.runtime?.getManifest?.()?.version || '').trim() || '0.0.0';
 
   const META_BUILDINGS = 'modeus-buildings-map';
   const META_REVIEWS = 'modeus-teacher-reviews';
@@ -76,11 +77,14 @@
     }
   };
 
-  function readCache(storageData, key, ttlMs) {
+  function readCache(storageData, key, ttlMs, expectedVersion = null) {
     try {
       const entry = storageData?.[key];
       const parsed = typeof entry === 'string' ? JSON.parse(entry) : entry;
       if (!parsed?.text) return null;
+      if (expectedVersion && parsed.version !== expectedVersion) {
+        return null;
+      }
       const isStale = !parsed.timestamp || (Date.now() - parsed.timestamp > ttlMs);
       return { text: parsed.text, isStale };
     } catch {
@@ -93,6 +97,7 @@
       await chrome.storage.local.set({
         [key]: {
           timestamp: Date.now(),
+          version: BUNDLE_VERSION,
           text
         }
       });
@@ -199,7 +204,7 @@
   }
 
   async function getInitialResourceData(storageData, filename, cacheKey, ttlMs) {
-    const cached = readCache(storageData, cacheKey, ttlMs);
+    const cached = readCache(storageData, cacheKey, ttlMs, BUNDLE_VERSION);
     if (cached?.text) {
       return { text: cached.text, source: 'кэш chrome.storage.local', isStale: cached.isStale };
     }
