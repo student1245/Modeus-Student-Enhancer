@@ -1087,6 +1087,9 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
                     updateSelectedStudentsDisplay,
                     selectStudentSuggestion,
                     renderUpdateUI,
+                    normalizeName,
+                    loadTeacherReviewsDatabase,
+                    getTeacherReviews: () => teacherReviews,
                     ID_SEARCH_CONTAINER,
                     ID_SEARCH_TOGGLE_BTN,
                     ID_SEARCH_POPOVER,
@@ -1487,6 +1490,41 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
             assert.strictEqual(newCount.textContent, '1', 'Счётчик выбранных студентов должен сохраняться');
             assert.strictEqual(newItems.length, 1, 'Список тегов выбранных студентов должен сохраняться');
         });
+
+        test('4. Нормализация е/ё в MSE_SHARED и при загрузке teacherReviews из метатега', () => {
+            assert.strictEqual(
+                env.MSE_SHARED.normalizeName('  Бирюков   Артём   Александрович  '),
+                'Бирюков Артем Александрович'
+            );
+            assert.strictEqual(hooks.normalizeName('Ёлкина   Елена  Фёдоровна'), 'Елкина Елена Федоровна');
+
+            const meta = env.document.createElement('meta');
+            meta.setAttribute('name', 'modeus-teacher-reviews');
+            meta.setAttribute('data-source', 'unit-test');
+            meta.content = Buffer.from(JSON.stringify({
+                'Вешкурцева Светлана Семёновна': {
+                    emoji: '👍',
+                    type: 'Положительная',
+                    review: '• Отличный преподаватель.'
+                },
+                'Бирюков  Артём Александрович': {
+                    emoji: '🤔',
+                    type: 'Смешанная',
+                    review: '• Обычный курс.'
+                }
+            }), 'utf8').toString('base64');
+            env.document.head.appendChild(meta);
+
+            hooks.loadTeacherReviewsDatabase();
+            const reviewsMap = hooks.getTeacherReviews();
+
+            assert.strictEqual(reviewsMap.size, 2);
+            assert.ok(reviewsMap.has('Вешкурцева Светлана Семеновна'), 'Ключ с ё должен нормализоваться к е при загрузке');
+            assert.ok(reviewsMap.has('Бирюков Артем Александрович'), 'Лишние пробелы и ё должны нормализоваться при загрузке');
+
+            const found = reviewsMap.get(hooks.normalizeName('Вешкурцева   Светлана  Семёновна'));
+            assert.strictEqual(found?.type, 'Положительная');
+        });
     });
 
     describe('5. Умный подбор физкультуры (pe-module.js)', () => {
@@ -1503,6 +1541,8 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
                     getSlotIndex,
                     getConflict,
                     getTeacherRatingBadgeHtml,
+                    formatTeacherReviewBoxHtml,
+                    buildNormalizedReviewsMap,
                     createSportCardElement,
                     createBusyCardHtml,
                     createSectionCardElement,
@@ -1588,6 +1628,28 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
             const noneHtml = hooks.getTeacherRatingBadgeHtml('Неизвестный Преподаватель');
             assert.ok(noneHtml.includes('rating-none'));
             assert.ok(noneHtml.includes('Нет отзывов'));
+        });
+
+        test('getTeacherRatingBadgeHtml и formatTeacherReviewBoxHtml: устойчивы к е/ё и пробелам в обе стороны', () => {
+            // Случай 1: в словаре ключ с "ё", запрос с "е" и лишними пробелами (как при прямом setLocalReviews)
+            hooks.setLocalReviews(new Map([
+                ['Вешкурцева Светлана Семёновна', { type: 'Положительная', review: '• Любимая.<br>• Не опаздывать.' }]
+            ]));
+            const badge1 = hooks.getTeacherRatingBadgeHtml('  Вешкурцева   Светлана Семеновна ');
+            const box1 = hooks.formatTeacherReviewBoxHtml('Вешкурцева Светлана Семеновна');
+            assert.ok(badge1.includes('rating-pos'));
+            assert.ok(box1.includes('<li>Любимая.</li>'));
+            assert.ok(box1.includes('<li>Не опаздывать.</li>'));
+
+            // Случай 2: словарь нормализован через buildNormalizedReviewsMap, а Модеус передаёт "ё"
+            const normalized = hooks.buildNormalizedReviewsMap(new Map([
+                ['Бирюков Артём Александрович', { type: 'Отрицательная', review: '• Строгий.' }]
+            ]));
+            hooks.setLocalReviews(normalized);
+            const badge2 = hooks.getTeacherRatingBadgeHtml('Бирюков Артём Александрович');
+            const box2 = hooks.formatTeacherReviewBoxHtml('Бирюков Артём Александрович');
+            assert.ok(badge2.includes('rating-neg'));
+            assert.ok(box2.includes('<li>Строгий.</li>'));
         });
 
         test('createSportCardElement: двухстрочная структура карточки, slots на 2-й строке, независимый счетчик sc-count', () => {

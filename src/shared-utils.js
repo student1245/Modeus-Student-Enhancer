@@ -188,11 +188,27 @@
         return buildBlockedScheduleSlots(events);
     }
 
+    /**
+     * Нормализует кириллические ФИО и названия дисциплин (пробелы, ё/Ё -> е/Е, NFC).
+     * @param {*} name
+     * @returns {string}
+     */
+    function normalizeName(name) {
+        if (name === null || name === undefined) return '';
+        return String(name)
+            .trim()
+            .replace(/\s+/g, ' ')
+            .replace(/ё/g, 'е')
+            .replace(/Ё/g, 'Е')
+            .normalize();
+    }
+
     const MSE_SHARED = {
         PE_SCHEDULE_DAYS,
         API_CALENDAR_SEARCH_URL,
         WEEKDAY_RU_BY_JS_DAY,
         escapeHtml,
+        normalizeName,
         decodeBase64Utf8,
         parseJwt,
         isDebug,

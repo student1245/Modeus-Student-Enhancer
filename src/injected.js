@@ -555,7 +555,9 @@
 
     const qs = (sel, root = document) => root.querySelector(sel);
     const qsa = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-    const normalizeName = name => name ? name.trim().replace(/\s+/g, ' ').replace(/ё/g, 'е').replace(/Ё/g, 'Е').normalize() : '';
+    const normalizeName = name => (sharedUtils?.normalizeName
+        ? sharedUtils.normalizeName(name)
+        : (name ? String(name).trim().replace(/\s+/g, ' ').replace(/ё/g, 'е').replace(/Ё/g, 'Е').normalize() : ''));
 
     // Безопасное экранирование HTML для защиты от XSS (с полноценным fallback без sharedUtils)
     const escapeHtml = (str) => {
@@ -1300,7 +1302,15 @@
     const loadTeacherReviewsDatabase = () => {
         const result = loadDataFromMeta(META_REVIEWS);
         if (result?.data) {
-            teacherReviews = new Map(Object.entries(result.data || {}));
+            const normalizedReviews = new Map();
+            Object.entries(result.data || {}).forEach(([rawName, reviewData]) => {
+                const key = normalizeName(rawName);
+                if (!key) return;
+                if (!normalizedReviews.has(key) || (reviewData?.review && !normalizedReviews.get(key)?.review)) {
+                    normalizedReviews.set(key, reviewData);
+                }
+            });
+            teacherReviews = normalizedReviews;
             const count = teacherReviews.size;
             databaseState.reviews = { loaded: true, count, source: result.source };
             logger.db(`База отзывов: успешно инициализирована (${count} отзывов, источник: ${result.source})`);

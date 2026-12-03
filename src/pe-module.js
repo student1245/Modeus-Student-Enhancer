@@ -70,6 +70,44 @@ window.MSE_PE = (function () {
             .replace(/'/g, '&#039;');
     };
 
+    const normalizeTeacherName = (name) => {
+        if (sharedUtils && typeof sharedUtils.normalizeName === 'function') {
+            return sharedUtils.normalizeName(name);
+        }
+        if (name === null || name === undefined) return '';
+        return String(name).trim().replace(/\s+/g, ' ').replace(/ё/g, 'е').replace(/Ё/g, 'Е').normalize();
+    };
+
+    function buildNormalizedReviewsMap(reviewsMap) {
+        const normalized = new Map();
+        if (!reviewsMap || typeof reviewsMap.forEach !== 'function') return normalized;
+        reviewsMap.forEach((reviewData, rawName) => {
+            const key = normalizeTeacherName(rawName);
+            if (!key) return;
+            if (!normalized.has(key) || (reviewData?.review && !normalized.get(key)?.review)) {
+                normalized.set(key, reviewData);
+            }
+        });
+        return normalized;
+    }
+
+    function getTeacherReview(prof) {
+        if (!prof || !localTeacherReviews || typeof localTeacherReviews.get !== 'function') return undefined;
+        const direct = localTeacherReviews.get(prof);
+        if (direct) return direct;
+        const normTarget = normalizeTeacherName(prof);
+        if (!normTarget) return undefined;
+        const byNormalizedKey = localTeacherReviews.get(normTarget);
+        if (byNormalizedKey) return byNormalizedKey;
+        if (typeof localTeacherReviews.entries !== 'function') return undefined;
+        for (const [rawKey, reviewData] of localTeacherReviews.entries()) {
+            if (normalizeTeacherName(rawKey) === normTarget) {
+                return reviewData;
+            }
+        }
+        return undefined;
+    }
+
     const readStoredFriends = () => (
         sharedUtils && typeof sharedUtils.readFriendsList === 'function'
             ? sharedUtils.readFriendsList(STORAGE_KEY_FRIENDS)
@@ -986,7 +1024,7 @@ window.MSE_PE = (function () {
     }
 
     function getTeacherRatingBadgeHtml(prof) {
-        const rev = localTeacherReviews.get(prof);
+        const rev = getTeacherReview(prof);
         if (!rev) {
             return '<span class="rating-none">Нет отзывов</span>';
         }
@@ -1016,7 +1054,7 @@ window.MSE_PE = (function () {
     }
 
     function formatTeacherReviewBoxHtml(prof) {
-        const rev = localTeacherReviews.get(prof);
+        const rev = getTeacherReview(prof);
         if (!rev || !rev.review) return '';
         const items = String(rev.review)
             .split(/<br\s*\/?>|\n|•/g)
@@ -1592,7 +1630,7 @@ window.MSE_PE = (function () {
             currentSchedule = scheduleData;
             apiCampaignId = campaignId;
             apiStudentId = studentId;
-            localTeacherReviews = teacherReviews;
+            localTeacherReviews = buildNormalizedReviewsMap(teacherReviews);
             parseData();
 
             if (!document.getElementById('mse-pe-overlay')) {
