@@ -2073,6 +2073,66 @@
         });
     };
 
+    const TOOLTIP_SENTIMENT_META = {
+        'Положительная': { cls: 'is-pos', icon: 'thumbs-up' },
+        'Отрицательная': { cls: 'is-neg', icon: 'thumbs-down' },
+        'Особенный': { cls: 'is-spec', icon: 'heart' },
+        'Смешанная': { cls: 'is-mix', icon: 'circle-minus' }
+    };
+
+    const formatReviewBulletsHtml = (rawReview) => {
+        const lines = String(rawReview || '')
+            .replace(/<br\s*\/?>/gi, '\n')
+            .split('\n')
+            .map(line => line.trim().replace(/^•\s*/, ''))
+            .filter(Boolean);
+        if (lines.length === 0) return '';
+        return `<ul class="mse-tt-bullets">${lines.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+    };
+
+    const buildTeacherTooltipHtml = (review) => {
+        const typeLabel = String(review?.type || 'Смешанная').trim() || 'Смешанная';
+        const meta = TOOLTIP_SENTIMENT_META[typeLabel] || TOOLTIP_SENTIMENT_META['Смешанная'];
+        const iconHtml = getSvgIcon(meta.icon, { size: 13, strokeWidth: 2.1 });
+        const badgeHtml = `<span class="mse-tt-rating-pill ${meta.cls}">${iconHtml}<span>${escapeHtml(typeLabel)}</span></span>`;
+        const bulletsHtml = formatReviewBulletsHtml(review?.review);
+        return `
+            <div class="mse-tt-top">
+                ${badgeHtml}
+                <span class="mse-tt-sub">Отзывы студентов</span>
+            </div>
+            ${bulletsHtml}
+        `;
+    };
+
+    const positionTeacherTooltip = (tooltip, anchorEl) => {
+        const rect = anchorEl.getBoundingClientRect();
+        const viewportW = document.documentElement?.clientWidth || window.innerWidth || 1280;
+        const viewportH = document.documentElement?.clientHeight || window.innerHeight || 800;
+        const gap = 8;
+        const margin = 24;
+
+        tooltip.classList.remove('is-flipped');
+        tooltip.style.display = 'block';
+        tooltip.style.left = `${Math.round(rect.left)}px`;
+        tooltip.style.top = `${Math.round(rect.bottom + gap)}px`;
+
+        const tipW = tooltip.offsetWidth || tooltip.getBoundingClientRect().width || 280;
+        const tipH = tooltip.offsetHeight || tooltip.getBoundingClientRect().height || 100;
+
+        const clampedLeft = Math.round(Math.max(margin, Math.min(rect.left, viewportW - tipW - margin)));
+        const shouldFlip = (rect.bottom + gap + tipH > viewportH - margin) && (rect.top - gap - tipH >= margin);
+        const finalTop = shouldFlip
+            ? Math.round(rect.top - tipH - gap)
+            : Math.round(rect.bottom + gap);
+        const caretLeft = Math.round(Math.max(14, Math.min(rect.left - clampedLeft + 16, tipW - 22)));
+
+        tooltip.classList.toggle('is-flipped', shouldFlip);
+        tooltip.style.left = `${clampedLeft}px`;
+        tooltip.style.top = `${finalTop}px`;
+        tooltip.style.setProperty?.('--mse-tt-caret-left', `${caretLeft}px`);
+    };
+
     const enhanceTeacherTooltips = () => {
         qsa('.teachers-list li > div:not(.title) div:not([data-enhanced-teacher])').forEach(div => {
             const teacherName = normalizeName(div.textContent);
@@ -2085,15 +2145,11 @@
                 }
                 const review = teacherReviews.get(teacherName);
                 if (review) {
-                    const safeReview = escapeHtml(review.review).replace(/&lt;br\s*\/?&gt;/gi, '<br>');
-                    tooltip.innerHTML = `<div class="tooltip-header">${escapeHtml(review.emoji)} ${escapeHtml(review.type)}</div><div class="tooltip-body">${safeReview}</div>`;
+                    tooltip.innerHTML = buildTeacherTooltipHtml(review);
                 } else {
                     tooltip.innerHTML = `<div class="tooltip-empty">${getSvgIcon('circle-minus', { size: 14 })}<span>Отзывы об этом преподавателе отсутствуют</span></div>`;
                 }
-                const rect = e.target.getBoundingClientRect();
-                tooltip.style.left = `${window.scrollX + rect.left}px`;
-                tooltip.style.top = `${window.scrollY + rect.bottom + 5}px`;
-                tooltip.style.display = 'block';
+                positionTeacherTooltip(tooltip, e.currentTarget || div);
             });
             div.addEventListener('mouseleave', () => qs(`#${ID_TEACHER_TOOLTIP}`)?.remove());
             div.setAttribute('data-enhanced-teacher', 'true');
