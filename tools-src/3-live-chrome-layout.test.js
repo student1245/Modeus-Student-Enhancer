@@ -138,7 +138,9 @@ function prepareInjectedWithHooks() {
             calculateAvailableFormSpace,
             updateSearchCompactState,
             toggleSearchPopover,
-            clearSearch
+            clearSearch,
+            enhanceTeacherTooltips,
+            loadTeacherReviewsDatabase
         };
     }`;
     return instrumentScriptWithHook('src/injected.js', hook);
@@ -151,7 +153,7 @@ async function resetSandboxDom(cdp, { width = 1280, height = 800, bodyClass = 'm
         sessionStorage.clear();
         window.__mse_page_errors = [];
 
-        ['mse-pe-overlay', 'mse-survey-popup', 'mse-toast-container'].forEach(id => {
+        ['mse-pe-overlay', 'mse-survey-popup', 'mse-toast-container', 'mse-review-modal-overlay'].forEach(id => {
             document.getElementById(id)?.remove();
         });
         document.body.innerHTML = '';
@@ -1360,6 +1362,299 @@ describe('Шаг 3: Живые геометрические и визуальн�
         assert.strictEqual(popoverRes.thumbWidth, 6, 'Ширина ползунка .mse-scroll-thumb списка друзей должна составлять ровно 6px');
         assert.strictEqual(popoverRes.displayAfterEsc, 'none', 'Поповер должен закрыться при нажатии Escape');
         assert.strictEqual(popoverRes.isOpenAfterEsc, false, 'Класс is-popover-open должен сняться при закрытии');
+
+        await cdp.send('Emulation.clearDeviceMetricsOverride');
+    });
+
+    test('11. Отзывы преподавателей: .teachers-list без висящей запятой, голубая кнопка в физре и адаптив 620px/390px модалки', async (t) => {
+        if (!chromeOnline) {
+            t.skip('Debug Chrome недоступен на порту 9222. Тест пропущен.');
+            return;
+        }
+
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 1440,
+            height: 900,
+            deviceScaleFactor: 1,
+            mobile: false
+        });
+
+        // A. Проверка .teachers-list в сайдбаре (с эмуляцией scoped-правила Angular ::after { content: "," }) + Вариант E тултипа
+        const sidebarMetrics = await cdp.evaluateScript(`
+            const prevReviews = window.TEACHER_REVIEWS;
+            const prevMeta = document.querySelector('meta[name="modeus-teacher-reviews"]');
+            const prevMetaContent = prevMeta ? prevMeta.content : null;
+
+            const mockReviews = {
+                'Красовская Надежда Викторовна': {
+                    emoji: '👍',
+                    type: 'Положительная',
+                    review: '• Можно с лёгкостью закрыться на «5».'
+                }
+            };
+            const bytes = new TextEncoder().encode(JSON.stringify(mockReviews));
+            const meta = prevMeta || document.createElement('meta');
+            meta.name = 'modeus-teacher-reviews';
+            meta.content = btoa(Array.from(bytes, b => String.fromCharCode(b)).join(''));
+            if (!meta.parentNode) document.head.appendChild(meta);
+            window.__MSE_INJECTED_DEV__.loadTeacherReviewsDatabase();
+
+            document.body.innerHTML = \`
+                <style id="mse-test-angular-teachers">
+                    .event-card-container__body[_ngcontent-test-c66] .teachers-list[_ngcontent-test-c66] > ul[_ngcontent-test-c66] li[_ngcontent-test-c66] div[_ngcontent-test-c66] > div[_ngcontent-test-c66]:not(:last-of-type)::after {
+                        content: ",";
+                    }
+                </style>
+                <div class="event-card-container__body" _ngcontent-test-c66 style="width: 325px; margin-left: auto; box-sizing: border-box;">
+                    <div class="teachers-list" _ngcontent-test-c66>
+                        <ul _ngcontent-test-c66 style="list-style: none; margin: 0; padding: 0;">
+                            <li _ngcontent-test-c66>
+                                <div class="title" _ngcontent-test-c66>Преподаватели:</div>
+                                <div _ngcontent-test-c66>
+                                    <div _ngcontent-test-c66>Тестов Первый БезОтзывов</div>
+                                    <div _ngcontent-test-c66>Тестов Второй БезОтзывов</div>
+                                    <div _ngcontent-test-c66 id="mse-known-teacher-row">Красовская Надежда Викторовна</div>
+                                </div>
+                            </li>
+                        </ul>
+                    </div>
+                </div>
+            \`;
+
+            window.__MSE_INJECTED_DEV__.enhanceTeacherTooltips();
+
+            const card = document.querySelector('.event-card-container__body');
+            const emptyRows = Array.from(document.querySelectorAll('.mse-teacher-empty'));
+            const firstEmpty = emptyRows[0];
+            const firstChip = firstEmpty ? firstEmpty.querySelector('.mse-teacher-add-chip') : null;
+            const afterContent = firstEmpty ? getComputedStyle(firstEmpty, '::after').content : null;
+            const chipStyle = firstChip ? getComputedStyle(firstChip) : null;
+
+            if (firstEmpty) {
+                firstEmpty.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+            }
+            const hoverTooltipShown = Boolean(document.getElementById('teacher-tooltip'));
+
+            const knownRow = document.getElementById('mse-known-teacher-row');
+            if (knownRow) {
+                knownRow.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+            }
+            const knownTooltip = document.getElementById('teacher-tooltip');
+            const ttStyle = knownTooltip ? getComputedStyle(knownTooltip) : null;
+            const ttDisplay = ttStyle ? ttStyle.display : null;
+            const ttBg = ttStyle ? ttStyle.backgroundColor : null;
+            const ttBorderColor = ttStyle ? ttStyle.borderTopColor : null;
+            const ttRect = knownTooltip ? knownTooltip.getBoundingClientRect() : null;
+            const pill = knownTooltip ? knownTooltip.querySelector('.mse-tt-rating-pill.is-pos') : null;
+            const pillStyle = pill ? getComputedStyle(pill) : null;
+            const pillBg = pillStyle ? pillStyle.backgroundColor : null;
+            const bulletCount = knownTooltip ? knownTooltip.querySelectorAll('.mse-tt-bullets li').length : 0;
+
+            if (knownRow) {
+                knownRow.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
+            }
+            const removedOnLeave = !document.getElementById('teacher-tooltip');
+
+            if (prevMeta && prevMetaContent !== null) {
+                prevMeta.content = prevMetaContent;
+            } else {
+                meta.remove();
+            }
+            window.__MSE_INJECTED_DEV__.loadTeacherReviewsDatabase();
+            window.TEACHER_REVIEWS = prevReviews;
+
+            return {
+                emptyCount: emptyRows.length,
+                hasChip: Boolean(firstChip),
+                afterContent,
+                firstHeight: firstEmpty ? Math.round(firstEmpty.getBoundingClientRect().height * 10) / 10 : 0,
+                chipBg: chipStyle ? chipStyle.backgroundColor : null,
+                chipColor: chipStyle ? chipStyle.color : null,
+                cardOverflow: card ? Math.max(0, card.scrollWidth - card.clientWidth) : -1,
+                hoverTooltipShown,
+                ttDisplay,
+                ttBg,
+                ttBorderColor,
+                pillBg,
+                bulletCount,
+                ttWithinViewport: Boolean(ttRect && ttRect.left >= 24 && ttRect.right <= document.documentElement.clientWidth - 23),
+                ttWidthOk: Boolean(ttRect && ttRect.width <= 305),
+                removedOnLeave
+            };
+        `);
+
+        assert.strictEqual(sidebarMetrics.emptyCount, 2, 'Оба преподавателя без отзывов должны получить класс .mse-teacher-empty');
+        assert.strictEqual(sidebarMetrics.hasChip, true, 'В карточке преподавателя без отзывов должна появиться кнопка-чип');
+        assert.strictEqual(sidebarMetrics.afterContent, 'none', 'Псевдоэлемент ::after с запятой должен быть отключён, чтобы не создавать третью строку');
+        assert.ok(sidebarMetrics.firstHeight > 0 && sidebarMetrics.firstHeight < 56, `Строка преподавателя должна оставаться компактной, получено ${sidebarMetrics.firstHeight}px`);
+        assert.strictEqual(sidebarMetrics.chipBg, 'rgb(240, 249, 255)', 'Кнопка-чип в сайдбаре должна быть нежно-голубой (#f0f9ff)');
+        assert.strictEqual(sidebarMetrics.chipColor, 'rgb(3, 105, 161)', 'Текст кнопки-чипа в сайдбаре должен быть синим (#0369a1)');
+        assert.ok(sidebarMetrics.cardOverflow <= 1, `Не должно быть горизонтального переполнения на ширине 290px, получено ${sidebarMetrics.cardOverflow}px`);
+        assert.strictEqual(sidebarMetrics.hoverTooltipShown, false, 'При наличии кнопки-чипа не должен всплывать дублирующий тултип при наведении');
+        assert.strictEqual(sidebarMetrics.ttDisplay, 'block', 'При наведении на преподавателя с отзывом должен показываться #teacher-tooltip');
+        assert.strictEqual(sidebarMetrics.ttBg, 'rgb(226, 232, 240)', 'Тултип Варианта E должен иметь фон Slate-200 (#e2e8f0)');
+        assert.strictEqual(sidebarMetrics.ttBorderColor, 'rgb(148, 163, 184)', 'Тултип Варианта E должен иметь контрастную рамку #94a3b8');
+        assert.strictEqual(sidebarMetrics.pillBg, 'rgb(240, 253, 244)', 'Бейдж оценки в тултипе должен повторять зелёную пилюлю #f0fdf4 из Физкультуры');
+        assert.strictEqual(sidebarMetrics.bulletCount, 1, 'Буллиты отзыва должны рендериться списком .mse-tt-bullets');
+        assert.strictEqual(sidebarMetrics.ttWithinViewport, true, 'Тултип должен оставаться с отступом >= 24px от правого края экрана');
+        assert.strictEqual(sidebarMetrics.ttWidthOk, true, 'Максимальная ширина тултипа не должна превышать 304px');
+        assert.strictEqual(sidebarMetrics.removedOnLeave, true, 'При уходе курсора тултип должен закрываться');
+
+        // B. Проверка постоянной подсветки .mse-pe-add-review-btn в модалке физры (1000px без :hover)
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 1000,
+            height: 820,
+            deviceScaleFactor: 1,
+            mobile: false
+        });
+
+        await mountPeModalStage(cdp, {
+            modules: [
+                {
+                    moduleElementId: 'mod-reviews-pe',
+                    name: 'Элективные дисциплины по физической культуре и спорту',
+                    selectedTeamIds: [],
+                    cycles: [
+                        {
+                            teams: [
+                                {
+                                    id: 'team-no-rev-1',
+                                    name: 'ФК: Настольный теннис (2) ПН 10:15 СК Олимпия (ул. Пржевальского, 37)',
+                                    teachers: ['БезОтзывов Преподаватель Тестович'],
+                                    available: 5,
+                                    limit: 20
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        });
+
+        const peBtnMetrics = await cdp.evaluateScript(`
+            const overlay = document.getElementById('mse-pe-overlay');
+            const sportCard = overlay ? overlay.querySelector('.sport-card') : null;
+            if (sportCard) sportCard.click();
+
+            const peModal = document.getElementById('mse-pe-modal');
+            const container = overlay ? overlay.querySelector('.container') : null;
+            const infoRow = peModal ? peModal.querySelector('.info-row') : null;
+            const btn = peModal ? peModal.querySelector('.mse-pe-add-review-btn') : null;
+            const style = btn ? getComputedStyle(btn) : null;
+            const infoStyle = infoRow ? getComputedStyle(infoRow) : null;
+            const res = {
+                hasCard: Boolean(sportCard),
+                hasBtn: Boolean(btn),
+                bg: style ? style.backgroundColor : null,
+                color: style ? style.color : null,
+                fontWeight: style ? parseInt(style.fontWeight, 10) : 0,
+                flexWrap: infoStyle ? infoStyle.flexWrap : null,
+                modalOverflow: peModal ? Math.max(0, peModal.scrollWidth - peModal.clientWidth) : -1,
+                containerOverflow: container ? Math.max(0, container.scrollWidth - container.clientWidth) : -1
+            };
+            document.getElementById('mse-pe-modal-close-btn')?.click();
+            document.getElementById('mse-pe-close')?.click();
+            return res;
+        `);
+
+        assert.strictEqual(peBtnMetrics.hasCard, true, 'В таблице физры должна отрендериться карточка .sport-card');
+        assert.strictEqual(peBtnMetrics.hasBtn, true, 'В карточке физры у преподавателя без отзывов должна рендериться кнопка .mse-pe-add-review-btn');
+        assert.strictEqual(peBtnMetrics.bg, 'rgb(240, 249, 255)', 'Кнопка отзыва в физре должна постоянно светиться голубым (#f0f9ff), а не только по :hover');
+        assert.strictEqual(peBtnMetrics.color, 'rgb(3, 105, 161)', 'Цвет текста кнопки отзыва в физре должен быть #0369a1');
+        assert.ok(peBtnMetrics.fontWeight >= 600, `Толщина шрифта кнопки должна быть >= 600, получено ${peBtnMetrics.fontWeight}`);
+        assert.strictEqual(peBtnMetrics.flexWrap, 'wrap', 'Строка .info-row с именем преподавателя должна переносить кнопку на узкой ширине');
+        assert.ok(peBtnMetrics.modalOverflow <= 1, `Модалка секции не должна иметь горизонтального переполнения, получено ${peBtnMetrics.modalOverflow}px`);
+        assert.ok(peBtnMetrics.containerOverflow <= 1, 'Модалка физры на 1000px не должна иметь горизонтального переполнения');
+
+        // C. Проверка ширины 620px, тонкого скролла и мобильного адаптива 390px у модалки отзыва
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 1440,
+            height: 900,
+            deviceScaleFactor: 1,
+            mobile: false
+        });
+
+        await cdp.evaluateScript(`
+            window.MSE_openReviewForm('БезОтзывов Преподаватель Тестович', 'Элективные дисциплины по физической культуре и спорту');
+        `);
+
+        const desktopModal = await cdp.evaluateScript(`
+            const overlay = document.getElementById('mse-review-modal-overlay');
+            const card = document.getElementById('mse-review-modal-card');
+            const header = document.getElementById('mse-review-modal-header');
+            const footer = document.getElementById('mse-review-modal-footer');
+            const wrap = document.getElementById('mse-review-body-wrap');
+            const body = document.getElementById('mse-review-modal-body');
+            const details = card ? card.querySelectorAll('details') : [];
+            details.forEach(d => {
+                d.open = true;
+                d.dispatchEvent(new Event('toggle'));
+            });
+            const track = wrap ? wrap.querySelector('.mse-scroll-track') : null;
+            const thumb = track ? track.querySelector('.mse-scroll-thumb') : null;
+            const rCard = card ? card.getBoundingClientRect() : null;
+            const rHeader = header ? header.getBoundingClientRect() : null;
+            const rFooter = footer ? footer.getBoundingClientRect() : null;
+            const rTrack = track ? track.getBoundingClientRect() : null;
+            const rThumb = thumb ? thumb.getBoundingClientRect() : null;
+            return {
+                display: overlay ? getComputedStyle(overlay).display : null,
+                cardWidth: rCard ? Math.round(rCard.width) : 0,
+                cardHeight: rCard ? Math.round(rCard.height) : 0,
+                viewportHeight: window.innerHeight,
+                hasWrap: Boolean(wrap),
+                hasScroll: body ? body.scrollHeight > body.clientHeight : false,
+                hasSmoothClass: body ? body.classList.contains('mse-has-smooth-scroll') : false,
+                hasTrack: Boolean(track),
+                hasThumb: Boolean(thumb),
+                thumbWidth: thumb ? Math.round(parseFloat(getComputedStyle(thumb).width)) : 0,
+                thumbHeight: thumb ? Math.round(parseFloat(getComputedStyle(thumb).height)) : 0,
+                trackWithinVerticalBounds: Boolean(rTrack && rHeader && rFooter && rTrack.top >= rHeader.bottom - 1 && rTrack.bottom <= rFooter.top + 1),
+                trackWithinCardRight: Boolean(rTrack && rThumb && rCard && rTrack.right <= rCard.right && rThumb.right <= rCard.right),
+                bodyOverflowX: body ? Math.max(0, body.scrollWidth - body.clientWidth) : -1
+            };
+        `);
+
+        assert.strictEqual(desktopModal.display, 'flex', 'Модалка отзыва должна открываться с display: flex');
+        assert.ok(Math.abs(desktopModal.cardWidth - 620) <= 2, `Ширина модалки отзыва на десктопе должна составлять 620px, получено ${desktopModal.cardWidth}px`);
+        assert.ok(desktopModal.cardHeight <= desktopModal.viewportHeight, 'Модалка должна целиком помещаться по высоте вьюпорта 900px');
+        assert.strictEqual(desktopModal.hasWrap, true, 'У тела модалки должен быть изолированный контейнер #mse-review-body-wrap');
+        assert.strictEqual(desktopModal.hasScroll, true, 'При раскрытии справочных блоков у тела модалки должен появляться вертикальный скролл');
+        assert.strictEqual(desktopModal.hasSmoothClass, true, 'На теле модалки должен быть активирован GPU-скроллбар (.mse-has-smooth-scroll)');
+        assert.strictEqual(desktopModal.hasTrack, true, 'Внутри #mse-review-body-wrap должна быть смонтирована дорожка .mse-scroll-track');
+        assert.strictEqual(desktopModal.hasThumb, true, 'Внутри дорожки должен быть ползунок .mse-scroll-thumb');
+        assert.strictEqual(desktopModal.thumbWidth, 6, 'Максимальная ширина ползунка должна составлять 6px');
+        assert.ok(desktopModal.thumbHeight >= 24, 'Высота ползунка должна рассчитаться при переполнении');
+        assert.strictEqual(desktopModal.trackWithinVerticalBounds, true, 'Дорожка скролла не должна вылезать за границы между шапкой и футером');
+        assert.strictEqual(desktopModal.trackWithinCardRight, true, 'Скроллбар не должен выходить за правую границу карточки');
+        assert.ok(desktopModal.bodyOverflowX <= 1, 'Тело модалки на 1440px не должно скроллиться по горизонтали');
+
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: 390,
+            height: 844,
+            deviceScaleFactor: 1,
+            mobile: false
+        });
+
+        const mobileModal = await cdp.evaluateScript(`
+            const card = document.getElementById('mse-review-modal-card');
+            const body = document.getElementById('mse-review-modal-body');
+            const rCard = card ? card.getBoundingClientRect() : null;
+            const res = {
+                cardWidth: rCard ? Math.round(rCard.width) : 0,
+                cardRight: rCard ? Math.round(rCard.right) : 9999,
+                viewportWidth: window.innerWidth,
+                docOverflow: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+                cardOverflowX: card ? Math.max(0, card.scrollWidth - card.clientWidth) : -1,
+                bodyOverflowX: body ? Math.max(0, body.scrollWidth - body.clientWidth) : -1
+            };
+            document.getElementById('mse-review-close-btn')?.click();
+            return res;
+        `);
+
+        assert.ok(mobileModal.cardWidth <= 378 && mobileModal.cardRight <= 390, `Модалка на ширине 390px должна помещаться в экран, width=${mobileModal.cardWidth}, right=${mobileModal.cardRight}`);
+        assert.ok(mobileModal.docOverflow <= 1, `На 390px не должно быть горизонтального скролла страницы, получено ${mobileModal.docOverflow}px`);
+        assert.ok(mobileModal.cardOverflowX <= 1 && mobileModal.bodyOverflowX <= 1, 'На 390px содержимое модалки не должно вылезать по ширине');
 
         await cdp.send('Emulation.clearDeviceMetricsOverride');
     });
