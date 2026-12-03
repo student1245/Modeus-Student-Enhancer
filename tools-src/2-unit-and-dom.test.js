@@ -2322,4 +2322,126 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
         });
     });
 
+    describe('8. Встроенная форма анонимного отзыва, PoW и Zero-PII (shared-utils.js & injected.js)', () => {
+        test('MSE_SHARED: валидация ФИО/отзыва, Zero-PII payload и побитовый PoW SHA-256', async () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/');
+            executeScriptWithHook('src/shared-utils.js', '', env);
+            const shared = env.MSE_SHARED;
+
+            // 1. Валидация ФИО преподавателя
+            assert.strictEqual(shared.isValidTeacherFioFormat('Ковалёва Ольга Сергеевна'), true);
+            assert.strictEqual(shared.isValidTeacherFioFormat('Лаврова-Кривенко Яна Васильевна'), true);
+            assert.strictEqual(shared.isValidTeacherFioFormat('Саккини Мирко'), true);
+            assert.strictEqual(shared.isValidTeacherFioFormat('https://evil.ru'), false);
+            assert.strictEqual(shared.isValidTeacherFioFormat('Петров'), false);
+            assert.strictEqual(shared.isValidTeacherFioFormat('Препод 123'), false);
+
+            // 2. Валидация формы отзыва
+            assert.strictEqual(shared.validateTeacherReviewInput({
+                teacherFio: 'Петров Иван Сергеевич',
+                sentiment: '',
+                text: 'Очень понятно объясняет сложный материал и лояльно принимает лабы.'
+            }).ok, false);
+            assert.strictEqual(shared.validateTeacherReviewInput({
+                teacherFio: 'Петров Иван Сергеевич',
+                sentiment: 'pos',
+                text: 'Слишком коротко'
+            }).ok, false);
+            assert.strictEqual(shared.validateTeacherReviewInput({
+                teacherFio: 'Петров Иван Сергеевич',
+                sentiment: 'pos',
+                text: 'Смотрите подробности на сайте https://spam.example.com/123'
+            }).ok, false);
+
+            const goodText = 'Хорошо объясняет дискретную математику, на практике разбирает все задачи и даёт добрать баллы.';
+            const validRes = shared.validateTeacherReviewInput({
+                teacherFio: 'Петров   Иван Сергеевич',
+                sentiment: 'pos',
+                tags: ['Хорошо объясняет', 'Чужой несуществующий тег'],
+                text: goodText
+            });
+            assert.strictEqual(validRes.ok, true);
+            assertDeepEqual(validRes.normalized.tags, ['Хорошо объясняет']);
+
+            // 3. Proof-of-Work совместимость с серверным Apps Script (SHA-256)
+            const pow = await shared.computeReviewPow({
+                teacherFio: validRes.normalized.teacherFio,
+                text: validRes.normalized.text,
+                bucket: '2026-12-03T18'
+            });
+            assert.strictEqual(pow.powBucket, '2026-12-03T18');
+            assert.match(pow.powNonce, /^\d+$/);
+
+            const textDigest12 = crypto.createHash('sha256').update(validRes.normalized.text, 'utf8').digest('hex').slice(0, 12);
+            const verifiedHash = crypto.createHash('sha256')
+                .update(`${pow.powBucket}|${validRes.normalized.teacherFio}|${textDigest12}|${pow.powNonce}`, 'utf8')
+                .digest('hex');
+            assert.ok(verifiedHash.startsWith(shared.REVIEW_POW_PREFIX), 'SHA-256 хэш PoW должен совпадать с серверной формулой');
+
+            // 4. Zero-PII и Zero-Linkability проверка ключей payload
+            const payload = shared.buildAnonymousReviewPayload({
+                teacherFio: validRes.normalized.teacherFio,
+                discipline: 'Дискретная математика',
+                sentiment: 'pos',
+                tags: validRes.normalized.tags,
+                text: validRes.normalized.text,
+                clientVersion: MANIFEST_VERSION,
+                pow
+            });
+            assertDeepEqual(Object.keys(payload).sort(), [
+                'clientVersion',
+                'discipline',
+                'kind',
+                'powBucket',
+                'powNonce',
+                'sentiment',
+                'tags',
+                'teacherFio',
+                'text'
+            ]);
+            assert.strictEqual(payload.kind, 'teacher_review');
+        });
+
+        test('MSE_SHARED: локальная защита от повторов (устойчива к е/ё) и cooldown 60с без привязки к стажу', () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/');
+            executeScriptWithHook('src/shared-utils.js', '', env);
+            const shared = env.MSE_SHARED;
+            const store = new MockStorage();
+
+            // С первого дня установки (пустой localStorage) отправка сразу разрешена
+            const freshState = shared.getLocalReviewGuardState('Ковалёва Ольга Сергеевна', 1_000_000, store);
+            assert.strictEqual(freshState.alreadyReviewed, false);
+            assert.strictEqual(freshState.teacherCooldownRemainingMs, 0);
+            assert.strictEqual(freshState.cooldownRemainingMs, 0);
+
+            shared.markTeacherReviewedLocally('Ковалёва Ольга Сергеевна', 1_000_000, store);
+
+            assert.strictEqual(shared.REVIEW_TEACHER_COOLDOWN_MS, 6 * 60 * 60 * 1000);
+
+            // Повтор того же преподавателя через 5с (даже если написание через "е") на паузе 6ч
+            const sameTeacherState = shared.getLocalReviewGuardState('Ковалева Ольга Сергеевна', 1_005_000, store);
+            assert.strictEqual(sameTeacherState.alreadyReviewed, true);
+            assert.strictEqual(sameTeacherState.teacherCooldownRemainingMs, shared.REVIEW_TEACHER_COOLDOWN_MS - 5000);
+            assert.strictEqual(sameTeacherState.cooldownRemainingMs, 55_000);
+
+            // Через 6 часов тот же преподаватель снова открывается для дополнения отзыва
+            const unlockedTeacherState = shared.getLocalReviewGuardState(
+                'Ковалева Ольга Сергеевна',
+                1_000_000 + shared.REVIEW_TEACHER_COOLDOWN_MS + 1000,
+                store
+            );
+            assert.strictEqual(unlockedTeacherState.alreadyReviewed, false);
+            assert.strictEqual(unlockedTeacherState.teacherCooldownRemainingMs, 0);
+
+            // Другой преподаватель через 5с ждёт только cooldown, а через 61с свободен
+            const otherEarly = shared.getLocalReviewGuardState('Иванов Иван Иванович', 1_005_000, store);
+            assert.strictEqual(otherEarly.alreadyReviewed, false);
+            assert.strictEqual(otherEarly.cooldownRemainingMs, 55_000);
+
+            const otherLater = shared.getLocalReviewGuardState('Иванов Иван Иванович', 1_061_000, store);
+            assert.strictEqual(otherLater.alreadyReviewed, false);
+            assert.strictEqual(otherLater.cooldownRemainingMs, 0);
+        });
+    });
+
 });
