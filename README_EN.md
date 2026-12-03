@@ -21,7 +21,7 @@ This is a free browser extension that fixes all of that — and adds some useful
 | :--- | :--- |
 | Constant session logouts | Protects against logouts; with "Remember me" enabled — no more logouts at all |
 | Codes like "Building-01", "Building-11" | Human-readable names and addresses ("Main Building", "SocHum") |
-| Picking electives blindly | Student reviews on hover over any teacher's name |
+| Picking electives blindly | Student reviews on hover over any teacher's name — and if none exist yet, you can anonymously submit the first one right inside Modeus |
 | Searching for free slots with friends via Telegram screenshots | A friends list, their schedule from the sidebar, and shared classes highlighted in one click |
 | Bare numbers in grades | Fraction with maximum per class (7.5 / 10) |
 | Endless list of PE sections | A unified weekly grid of all sections, filtered by your schedule and your friend's |
@@ -66,12 +66,17 @@ The extension works in any popular desktop browser (**Yandex Browser, Google Chr
 
 > ⚠️ **Do not turn off "Developer mode" after installation.** Starting from Chrome 134, the browser automatically disables unpacked extensions as soon as this toggle is switched off. Keep it on — it's safe.
 
-## Is this safe?
+## Security & FAQ
 
-- **Can I trust this extension?** The code is open — you can read every single line right here in this repository, no compiling or running anything required.
-- **Where is my password stored with "Remember me"?** In your browser's local storage — on your device only, used exclusively on the official UTMN login page, and wiped on logout or any login error.
-- **Can MSE change my grades or schedule?** No. The extension only overlays information on top of the Modeus interface and renews your own session. Nothing in the system is modified.
-- **Is this an official university project?** No. MSE is a student initiative, not affiliated with UTMN or the Modeus platform.
+- **Can I trust this extension?** Yes — the full source code is open in this repository with no build step or obfuscation, so you can read every single line. Full data handling details are in [PRIVACY.md](PRIVACY.md).
+- **Will using MSE get my Modeus account banned or break course/PE enrollment?** No. MSE does not hack servers or bypass access controls; it works strictly on top of your open browser tab, makes standard requests on your behalf, and never alters grades or enrollments without your click.
+- **Why collect reviews inside Modeus instead of a Google Form, and is it really anonymous?** Anyone can flood an open Google Form with dozens of fake submissions, while enabling Google's spam limit forces a Google account login. Our built-in form resists spam without any Google login: neither your name, student ID, group, Modeus session, nor cookies leave your browser. You can inspect the exact payload right inside the modal preview and in `F12 -> Network`.
+- **Where do teacher reviews come from, and what if my teacher has none or info is outdated?** Reviews are aggregated from student discussions and kept up to date with new submissions. When a teacher has no reviews yet, a button appears in both class cards and the PE picker so you can anonymously submit the first one. To avoid accidental duplicates, a second submission for the same teacher unlocks after 6 hours, or you can message [@Theguestroom_bot](https://t.me/Theguestroom_bot) anytime.
+- **Why don't submitted reviews appear immediately, and what stops spam?** All submissions enter a private pre-moderation queue rather than going live immediately. Tracker-free bot checks, duplicate cooldowns (`60s` between reviews / `6h` per teacher), server burst quarantine, and manual filtering remove spam and profanity before publication.
+- **Will I lose my typed review if the internet drops?** No: on network loss or timeout, the modal stays open, your draft remains intact, and no cooldown lock is recorded — you can simply retry once you are back online.
+- **Where are the "Remember me" password and my friends list stored?** Strictly locally on your device in browser storage. The password is only used on the official UTMN SSO login page and is wiped if you disable the toggle or encounter a login error.
+- **How do I update the extension when a new version comes out?** An update banner will appear at the top of the schedule. Download the new archive from Releases, replace the files in the same extension folder (your settings and friends list stay intact), and click the reload button (**↻**) on your browser's extensions page.
+- **Is this an official university project?** No. MSE is an independent student initiative, not affiliated with UTMN or Modeus.
 
 ---
 
