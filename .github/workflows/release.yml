@@ -11,20 +11,54 @@ jobs:
       contents: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
-      - name: Create Clean Zip
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+
+      - name: Create Clean Release Zip
         run: |
-          zip -r Modeus-Student-Enhancer-${{ github.ref_name }}.zip \
-            manifest.json \
-            src \
-            styles \
-            popup \
-            icons \
-            data/rules.json \
-            buildings.json \
-            teacher_reviews.json \
-            LICENSE
+          rm -rf /tmp/mse-chromium-pkg /tmp/mse-amo-src /tmp/mse-amo-out
+          mkdir -p /tmp/mse-chromium-pkg/icons /tmp/mse-chromium-pkg/data
+          cp buildings.json teacher_reviews.json LICENSE /tmp/mse-chromium-pkg/
+          cp data/rules.json /tmp/mse-chromium-pkg/data/
+          cp icons/*.png /tmp/mse-chromium-pkg/icons/
+          cp -r src styles popup /tmp/mse-chromium-pkg/
+          cp -r /tmp/mse-chromium-pkg /tmp/mse-amo-src
+
+          node -e '
+            const fs = require("fs");
+            const base = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            const chromium = structuredClone(base);
+            delete chromium.browser_specific_settings;
+            chromium.background = { service_worker: "src/background.js" };
+            fs.writeFileSync("/tmp/mse-chromium-pkg/manifest.json", JSON.stringify(chromium, null, 2) + "\n");
+
+            const firefox = structuredClone(base);
+            firefox.background = { scripts: ["src/background.js"] };
+            fs.writeFileSync("/tmp/mse-amo-src/manifest.json", JSON.stringify(firefox, null, 2) + "\n");
+          '
+
+          (cd /tmp/mse-chromium-pkg && zip -r "$GITHUB_WORKSPACE/Modeus-Student-Enhancer-${{ github.ref_name }}.zip" .)
+
+      - name: Submit Firefox Build to AMO (if configured)
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$AMO_JWT_ISSUER" ] || [ -z "$AMO_JWT_SECRET" ]; then
+            echo "AMO_JWT_ISSUER / AMO_JWT_SECRET не заданы — автоматическая отправка в AMO пропущена."
+            exit 0
+          fi
+          mkdir -p /tmp/mse-amo-out
+          npx --yes web-ext sign \
+            --channel=listed \
+            --source-dir /tmp/mse-amo-src \
+            --artifacts-dir /tmp/mse-amo-out \
+            --api-key "$AMO_JWT_ISSUER" \
+            --api-secret "$AMO_JWT_SECRET"
 
       - name: Upload Release Asset
         uses: softprops/action-gh-release@v2

@@ -36,3 +36,20 @@ jobs:
       # 3. 3-live-chrome-layout.test.js (живые визуальные и геометрические тесты разметки)
       - name: Run All Test Suites
         run: node --test tools-src/*.test.js
+
+      # Статическая проверка пакета валидатором Mozilla Add-ons (web-ext lint)
+      - name: Lint Package with Mozilla web-ext
+        run: |
+          rm -rf /tmp/mse-ci-lint
+          mkdir -p /tmp/mse-ci-lint/icons /tmp/mse-ci-lint/data
+          cp buildings.json teacher_reviews.json LICENSE /tmp/mse-ci-lint/
+          cp data/rules.json /tmp/mse-ci-lint/data/
+          cp icons/*.png /tmp/mse-ci-lint/icons/
+          cp -r src styles popup /tmp/mse-ci-lint/
+          node -e '
+            const fs = require("fs");
+            const m = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
+            m.background = { scripts: ["src/background.js"] };
+            fs.writeFileSync("/tmp/mse-ci-lint/manifest.json", JSON.stringify(m, null, 2) + "\n");
+          '
+          npx --yes web-ext lint --source-dir /tmp/mse-ci-lint
