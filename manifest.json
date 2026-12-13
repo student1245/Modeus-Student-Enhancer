@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Modeus Student Enhancer",
-  "version": "2.3.0",
+  "version": "2.3.1",
   "description": "Фильтры, сортировка, отзывы о преподавателях и удобства в списках студентов Modeus",
   "icons": {
     "16": "icons/icon16.png",
@@ -12,13 +12,16 @@
   "permissions": [
     "storage",
     "activeTab",
-    "declarativeNetRequest"
+    "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
     "https://utmn.modeus.org/*",
     "https://fs.utmn.ru/adfs/*",
     "https://auth.modeus.org/*"
   ],
+  "background": {
+    "service_worker": "src/background.js"
+  },
   "declarative_net_request": {
     "rule_resources": [
       {
@@ -82,5 +85,22 @@
         "https://utmn.modeus.org/*"
       ]
     }
-  ]
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "modeus-student-enhancer@student1245",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ],
+        "optional": [
+          "technicalAndInteraction"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  }
 }

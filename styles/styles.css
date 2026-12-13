@@ -2890,5 +2890,18 @@ body.mse-active {
             justify-content: center;
         }
     }
+
+    @supports (scrollbar-width: thin) and (-moz-appearance: none) {
+        .selected-dropdown,
+        #selected-students-container,
+        #search-suggestions,
+        .p-multiselect-panel .p-multiselect-items-wrapper,
+        .p-multiselect-items-wrapper,
+        .mse-review-json-preview,
+        .mse-review-textarea {
+            scrollbar-width: thin;
+            scrollbar-color: #94a3b8 transparent;
+        }
+    }
 }
 

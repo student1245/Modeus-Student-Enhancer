@@ -121,22 +121,35 @@
     if (!meta) {
       meta = document.createElement('meta');
       meta.name = metaName;
+      meta.setAttribute('name', metaName);
       document.head.appendChild(meta);
     }
     const utf8Bytes = new TextEncoder().encode(text);
     const binaryString = Array.from(utf8Bytes, byte => String.fromCharCode(byte)).join('');
     meta.content = btoa(binaryString);
+    meta.setAttribute('content', meta.content);
     meta.setAttribute('data-source', source);
   }
 
-  function mountVersionMeta() {
+  function mountVersionMeta(hasTechConsent = true) {
     let versionMeta = document.querySelector('meta[name="modeus-enhancer-version"]');
     if (!versionMeta) {
       versionMeta = document.createElement('meta');
       versionMeta.name = 'modeus-enhancer-version';
+      versionMeta.setAttribute('name', 'modeus-enhancer-version');
       (document.head || document.documentElement).appendChild(versionMeta);
     }
-    versionMeta.content = chrome.runtime.getManifest().version;
+    const manifest = chrome.runtime?.getManifest?.();
+    versionMeta.content = manifest?.version || '0.0.0';
+    versionMeta.setAttribute('content', versionMeta.content);
+    const isFirefoxRuntime = Boolean(chrome.runtime?.getURL?.('')?.startsWith('moz-extension://'));
+    if (isFirefoxRuntime) {
+      versionMeta.setAttribute('data-channel', 'amo');
+      versionMeta.setAttribute('data-telemetry-consent', hasTechConsent ? '1' : '0');
+    } else {
+      versionMeta.removeAttribute('data-channel');
+      versionMeta.removeAttribute('data-telemetry-consent');
+    }
   }
 
   function mountOrUpdateAutologinMeta(hasVault) {
@@ -144,9 +157,11 @@
     if (!meta) {
       meta = document.createElement('meta');
       meta.name = META_AUTOLOGIN;
+      meta.setAttribute('name', META_AUTOLOGIN);
       (document.head || document.documentElement).appendChild(meta);
     }
     meta.content = hasVault ? '1' : '0';
+    meta.setAttribute('content', meta.content);
   }
 
   function injectScript(relativePath) {
@@ -156,7 +171,17 @@
     (document.head || document.documentElement).appendChild(script);
   }
 
+  function isDeclaredWebAccessibleResource(filename) {
+    const warList = chrome.runtime?.getManifest?.()?.web_accessible_resources;
+    if (!Array.isArray(warList)) return true;
+    return warList.some(entry => Array.isArray(entry?.resources) && entry.resources.includes(filename));
+  }
+
   async function fetchFromLocalBundle(filename) {
+    if (filename === RESOURCE_SURVEY && !isDeclaredWebAccessibleResource(filename)) {
+      logDb(`Локальный файл ${filename} не входит в web_accessible_resources (штатно для prod-релиза)`);
+      return null;
+    }
     const startTime = performance.now();
     try {
       const url = chrome.runtime.getURL(filename);
@@ -261,7 +286,8 @@
     CACHE_KEY_BUILDINGS,
     CACHE_KEY_REVIEWS,
     CACHE_KEY_SURVEY,
-    'mse_sso_vault'
+    'mse_sso_vault',
+    'mse_ff_tech_consent'
   ]);
   const [buildingsData, reviewsData, surveyData] = await Promise.all([
     getInitialResourceData(initialStorageState, RESOURCE_BUILDINGS, CACHE_KEY_BUILDINGS, DATA_CACHE_TTL_MS),
@@ -297,13 +323,17 @@
   mountOrUpdateAutologinMeta(hasActiveVault);
   logDb(`Статус автовхода 24ч+: ${hasActiveVault ? 'активен (1)' : 'не настроен (0)'}`);
 
-  // Синхронизация статуса автовхода при изменениях в chrome.storage.local
+  // Синхронизация статуса автовхода и согласия Firefox на статистику при изменениях в chrome.storage.local
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === 'local' && changes.mse_sso_vault) {
       const isEnabled = Boolean(changes.mse_sso_vault.newValue);
       mountOrUpdateAutologinMeta(isEnabled);
       document.dispatchEvent(new CustomEvent('mse:autologin-updated', { detail: { isEnabled } }));
       logDb(`Обновлен статус автовхода: ${isEnabled ? 'активен (1)' : 'отключен (0)'}`);
+    }
+    if (areaName === 'local' && changes.mse_ff_tech_consent) {
+      const allowed = changes.mse_ff_tech_consent.newValue !== false;
+      mountVersionMeta(allowed);
     }
   });
 
@@ -325,7 +355,8 @@
   });
 
   // 2. Мгновенная инъекция мета-версии и исполняемых скриптов ядра
-  mountVersionMeta();
+  const hasTechConsent = initialStorageState?.mse_ff_tech_consent !== false;
+  mountVersionMeta(hasTechConsent);
   injectScript('src/icons.js');
   injectScript('src/shared-utils.js');
   injectScript('src/pe-module.js');

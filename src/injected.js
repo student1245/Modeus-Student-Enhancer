@@ -16,7 +16,13 @@
         })() : null);
 
     const META_VERSION = 'modeus-enhancer-version';
-    const CURRENT_VERSION = document.querySelector(`meta[name="${META_VERSION}"]`)?.content || '0.0.0';
+    const VERSION_META_EL = document.querySelector(`meta[name="${META_VERSION}"]`);
+    const CURRENT_VERSION = VERSION_META_EL?.content || '0.0.0';
+    const UPDATE_CHANNEL = VERSION_META_EL?.getAttribute('data-channel') || '';
+    const IS_STORE_CHANNEL = UPDATE_CHANNEL === 'amo';
+    const isTechnicalTelemetryAllowed = () => (
+        !IS_STORE_CHANNEL || VERSION_META_EL?.getAttribute('data-telemetry-consent') !== '0'
+    );
     const STORAGE_KEY_DEBUG = 'mse_debug'; // Флаг режима отладки (1 / true)
     const STORAGE_KEY_AUTH_BACKUP = 'mse_auth_backup';
 
@@ -742,6 +748,7 @@
     let silentRefreshResolver = null;
     let smartWaitTimer = null;
     let lastHealthCheckTimestamp = Date.now();
+    let hasShownSessionExpiredToast = false;
 
     // Гарантированная очистка состояния и зависших элементов DOM
     function cleanupSilentRefresh() {
@@ -800,6 +807,10 @@
             `[MSE Session] Предохранитель (Circuit Breaker) сработал: ${isMainTokenDead ? 'основной токен истек' : `исчерпан лимит попыток (${SESSION_MAX_REFRESH_ATTEMPTS}) и токен просрочен`
             }. Серверная сессия завершена. Фоновые запросы остановлены во избежание бесконечного спама.`
         );
+        if (IS_STORE_CHANNEL && !hasShownSessionExpiredToast && document.body) {
+            hasShownSessionExpiredToast = true;
+            showToast('Сессия Modeus истекла. Обновите страницу для входа или включите «Запомнить меня».', 'warning', 7000);
+        }
     }
 
     // Сброс состояния предохранителя
@@ -3511,6 +3522,12 @@
     };
 
     const checkExtensionUpdate = async ({ force = false, manual = false } = {}) => {
+        if (IS_STORE_CHANNEL) {
+            if (manual) {
+                logger.update('В версии для магазина Firefox Add-ons (AMO) обновления устанавливаются автоматически.');
+            }
+            return;
+        }
         const isManual = Boolean(force || manual);
         if (isManual) {
             logger.update(`Запуск проверки обновлений (текущая версия: v${CURRENT_VERSION}, force=${force})...`);
@@ -3895,6 +3912,10 @@
      * @returns {Promise<boolean>}
      */
     const sendSurveyMetric = async (action, answers = {}) => {
+        if (!isTechnicalTelemetryAllowed()) {
+            logger.survey(`Отправка метрики опроса (${action}) пропущена: пользователь отключил technicalAndInteraction в настройках Firefox.`);
+            return false;
+        }
         const webhookUrl = resolveSafeSurveyWebhookUrl(surveyConfig?.webhookUrl);
         if (!webhookUrl) {
             logger.survey('URL вебхука не настроен, отправка метрики пропущена.');
@@ -6214,15 +6235,17 @@
         }
     }, DOM_CHECK_READY_INTERVAL_MS);
 
-    // Фоновая проверка обновлений при старте приложения (тихая при попадании в кэш)
-    setTimeout(() => {
-        checkExtensionUpdate({ force: false, manual: false });
-    }, 1500);
+    // Фоновая проверка обновлений при старте приложения (в AMO-канале отключена в пользу автообновления магазина)
+    if (!IS_STORE_CHANNEL) {
+        setTimeout(() => {
+            checkExtensionUpdate({ force: false, manual: false });
+        }, 1500);
 
-    // Периодическая проверка обновлений по истечении интервала кэша (каждые 2 часа)
-    updateCheckInterval = setInterval(() => {
-        checkExtensionUpdate({ force: false, manual: false });
-    }, UPDATE_CHECK_INTERVAL_MS);
+        // Периодическая проверка обновлений по истечении интервала кэша (каждые 2 часа)
+        updateCheckInterval = setInterval(() => {
+            checkExtensionUpdate({ force: false, manual: false });
+        }, UPDATE_CHECK_INTERVAL_MS);
+    }
 
     // Запуск фонового учета продуктовой активности (Engagement-Based Retention)
     startEngagementTracker();

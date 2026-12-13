@@ -16,6 +16,10 @@
     .status-badge.active { color: #16a34a; }
     .btn-reset-vault { display: none; padding: 2px 7px; font-size: 11px; font-weight: 500; color: #dc2626; border: 1px solid #fecaca; background: #fef2f2; border-radius: 4px; cursor: pointer; line-height: 1.4; }
     .btn-reset-vault:hover { background: #fee2e2; border-color: #f87171; }
+    .perm-warn { display: none; margin-top: 10px; padding: 8px 10px; border-radius: 7px; border: 1px solid #fcd34d; background: #fffbeb; color: #78350f; font-size: 12px; line-height: 1.35; }
+    .perm-warn.is-visible { display: block; }
+    .btn-grant-perm { margin-top: 6px; padding: 4px 8px; font-size: 11px; font-weight: 600; color: #92400e; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 5px; cursor: pointer; }
+    .btn-grant-perm:hover { background: #fde68a; }
   </style>
 </head>
 <body>
@@ -35,6 +39,10 @@
         <button id="reset-vault" class="btn-reset-vault" title="Сбросить сохраненные учетные данные">Сбросить</button>
       </div>
     </div>
+  </div>
+  <div id="permissions-warning" class="perm-warn">
+    <div>Нет доступа к доменам: <strong id="permissions-missing-list">Modeus/SSO</strong>. Нажмите кнопку ниже — окно закроется, и браузер попросит разрешить доступ.</div>
+    <button id="grant-permissions" class="btn-grant-perm" type="button">Выдать доступ и обновить</button>
   </div>
   <p class="hint">После изменения переключателя перезагрузите вкладку Modeus.</p>
   <script src="popup.js"></script>

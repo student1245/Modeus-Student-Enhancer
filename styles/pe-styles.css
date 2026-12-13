@@ -4,6 +4,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     background: #ffffff;
     z-index: 10000;
     overflow-y: auto;
@@ -896,6 +897,7 @@ body.mse-scrollbar-dragging {
     bottom: 0;
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     background: rgba(15, 23, 42, 0.5);
     display: none;
     align-items: center;
@@ -912,6 +914,7 @@ body.mse-scrollbar-dragging {
     width: 92%;
     max-width: 620px;
     max-height: 88vh;
+    max-height: 88dvh;
     border-radius: 12px;
     display: flex;
     flex-direction: column;

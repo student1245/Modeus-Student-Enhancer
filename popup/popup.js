@@ -2,12 +2,51 @@ const toggle = document.getElementById('toggle');
 const reloadBtn = document.getElementById('reload');
 const autologinStatus = document.getElementById('autologin-status');
 const resetVaultBtn = document.getElementById('reset-vault');
+const permissionsWarning = document.getElementById('permissions-warning');
+const permissionsMissingList = document.getElementById('permissions-missing-list');
+const grantPermissionsBtn = document.getElementById('grant-permissions');
+
+const REQUIRED_HOST_ORIGINS = [
+  'https://utmn.modeus.org/*',
+  'https://fs.utmn.ru/adfs/*',
+  'https://auth.modeus.org/*'
+];
+
+const IS_FIREFOX = Boolean(chrome.runtime?.getURL?.('')?.startsWith('moz-extension://'));
+let cachedMissingOrigins = [];
 
 (async () => {
   const { enabled = true } = await chrome.storage.sync.get('enabled');
   toggle.checked = enabled;
-  await updateAutologinUI();
+  await Promise.all([updateAutologinUI(), updateHostPermissionsUI()]);
 })();
+
+function formatOriginLabel(origin) {
+  try {
+    return new URL(origin.replace(/\*$/, '')).hostname;
+  } catch {
+    return origin;
+  }
+}
+
+async function updateHostPermissionsUI() {
+  if (!permissionsWarning || !chrome.permissions?.contains) return;
+  try {
+    const checks = await Promise.all(
+      REQUIRED_HOST_ORIGINS.map(async (origin) => ({
+        origin,
+        granted: await chrome.permissions.contains({ origins: [origin] })
+      }))
+    );
+    cachedMissingOrigins = checks.filter(item => !item.granted).map(item => item.origin);
+    if (permissionsMissingList) {
+      permissionsMissingList.textContent = cachedMissingOrigins.map(formatOriginLabel).join(', ');
+    }
+    permissionsWarning.classList.toggle('is-visible', cachedMissingOrigins.length > 0);
+  } catch (e) {
+    console.warn('[MSE Popup] Ошибка проверки разрешений хостов:', e);
+  }
+}
 
 async function updateAutologinUI() {
   try {
@@ -67,5 +106,28 @@ resetVaultBtn.addEventListener('click', async () => {
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && changes.mse_sso_vault) {
     updateAutologinUI();
+  }
+});
+
+grantPermissionsBtn?.addEventListener('click', async () => {
+  if (!chrome.permissions?.request) return;
+  const originsToRequest = cachedMissingOrigins.length > 0 ? cachedMissingOrigins : REQUIRED_HOST_ORIGINS;
+  try {
+    // Запускаем запрос прав синхронно в рамках user-gesture; в Firefox сразу закрываем popup,
+    // чтобы системный диалог подтверждения не оказывался спрятанным под окном попапа
+    const requestPromise = chrome.permissions.request({ origins: originsToRequest });
+    if (IS_FIREFOX && typeof window?.close === 'function') {
+      setTimeout(() => window.close(), 50);
+    }
+    const granted = await requestPromise;
+    await updateHostPermissionsUI();
+    if (granted) {
+      const tab = await notifyActiveTabEnabled(toggle.checked);
+      if (tab?.id) {
+        await chrome.tabs.reload(tab.id);
+      }
+    }
+  } catch (e) {
+    console.warn('[MSE Popup] Ошибка запроса разрешений хостов:', e);
   }
 });

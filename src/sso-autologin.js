@@ -372,33 +372,49 @@
         mse_sso_vault = null;
     }
 
+    const isSubFrame = window.self !== window.top;
     const wasTried = Boolean(mse_sso_tried);
+    const triedInFrame = Boolean(mse_sso_tried && typeof mse_sso_tried === 'object' && mse_sso_tried.inFrame);
 
-    if (hasError || wasTried) {
+    if (hasError || (wasTried && !triedInFrame)) {
         await chrome.storage.local.remove('mse_sso_tried');
         if (mse_sso_vault) {
             await chrome.storage.local.remove('mse_sso_vault');
-            if (window.self === window.top) {
+            if (!isSubFrame) {
                 showCircuitBreakerNotice();
             }
         }
-        if (window.self === window.top) {
+        if (!isSubFrame) {
             mountRememberMeUI(false);
         }
         return;
     }
 
+    if (wasTried && triedInFrame) {
+        if (isSubFrame) {
+            return;
+        }
+        // Если фоновый iframe оборвался по таймауту или dFPI без ошибки #errorText от ADFS,
+        // сохраняем сейф и даём верхнему окну одну чистую попытку входа
+        await chrome.storage.local.remove('mse_sso_tried');
+    }
+
     // Если пользователь ранее сам нажал «Выйти» — один раз сбрасываем флаг и пропускаем автологин
     if (mse_manual_logout_once) {
         await chrome.storage.local.remove(['mse_manual_logout_once', 'mse_sso_tried']);
-        if (window.self === window.top) {
+        if (!isSubFrame) {
             mountRememberMeUI(Boolean(mse_sso_vault));
         }
         return;
     }
 
     async function tryAutoLoginFromVault(vault) {
-        await chrome.storage.local.set({ mse_sso_tried: Date.now() });
+        await chrome.storage.local.set({
+            mse_sso_tried: {
+                at: Date.now(),
+                inFrame: isSubFrame
+            }
+        });
         try {
             const credentials = await decryptCredentials(vault);
             if (!credentials?.username || !credentials?.password) {
