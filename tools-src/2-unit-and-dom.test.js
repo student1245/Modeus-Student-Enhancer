@@ -2712,4 +2712,346 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
         });
     });
 
+    describe('9. Firefox MV3, защита mse_sso_vault и AMO-канал (Этап 1)', () => {
+        function setupAdfsFormDom(env) {
+            const formEl = env.document.createElement('form');
+            formEl.id = 'loginForm';
+            const userInput = env.document.createElement('input');
+            userInput.id = 'userNameInput';
+            const passInput = env.document.createElement('input');
+            passInput.id = 'passwordInput';
+            const submitBtn = env.document.createElement('span');
+            submitBtn.id = 'submitButton';
+            formEl.appendChild(userInput);
+            formEl.appendChild(passInput);
+            formEl.appendChild(submitBtn);
+            env.document.body.appendChild(formEl);
+            return { formEl, userInput, passInput, submitBtn };
+        }
+
+        test('sso-autologin.js: таймаут фонового iframe без #errorText не удаляет mse_sso_vault и даёт верхнему окну чистую попытку', async () => {
+            const vault = { ciphertextBase64: 'abc', ivBase64: 'def', keyJwk: { k: '123' }, updatedAt: Date.now() };
+
+            // 1. Повторный запуск в скрытом iframe после inFrame=true: пропускает автологин и НЕ удаляет сейф
+            const iframeEnv = createMockEnvironment('https://fs.utmn.ru/adfs/ls/');
+            iframeEnv.self = iframeEnv;
+            iframeEnv.top = {};
+            setupAdfsFormDom(iframeEnv);
+            const removedKeysIframe = [];
+            iframeEnv.chrome.storage.local.get = async () => ({
+                mse_sso_vault: vault,
+                mse_sso_tried: { at: Date.now(), inFrame: true }
+            });
+            iframeEnv.chrome.storage.local.remove = async (keys) => {
+                removedKeysIframe.push(keys);
+            };
+            executeScriptWithHook('src/sso-autologin.js', '', iframeEnv);
+            await new Promise(r => setImmediate(r));
+            assertDeepEqual(removedKeysIframe, [], 'Повторный iframe при inFrame=true без #errorText не должен удалять сейф');
+
+            // 2. Открытие верхнего окна после таймаута iframe: сбрасывает mse_sso_tried и ставит inFrame=false (без удаления сейфа до результата)
+            const topEnv = createMockEnvironment('https://fs.utmn.ru/adfs/ls/');
+            topEnv.self = topEnv;
+            topEnv.top = topEnv;
+            setupAdfsFormDom(topEnv);
+            const storageOps = [];
+            topEnv.chrome.storage.local.get = async () => ({
+                mse_sso_vault: vault,
+                mse_sso_tried: { at: Date.now(), inFrame: true }
+            });
+            topEnv.chrome.storage.local.remove = async (keys) => { storageOps.push({ remove: keys }); };
+            topEnv.chrome.storage.local.set = async (obj) => { storageOps.push({ set: obj }); };
+            executeScriptWithHook('src/sso-autologin.js', '', topEnv);
+            await new Promise(r => setTimeout(r, 20));
+            assert.strictEqual(
+                storageOps.some(op => op.remove === 'mse_sso_vault'),
+                false,
+                'Верхнее окно не должно стирать mse_sso_vault из-за таймаута предыдущего iframe'
+            );
+            assert.ok(
+                storageOps.some(op => op.set?.mse_sso_tried && op.set.mse_sso_tried.inFrame === false),
+                'При попытке в верхнем окне должен сохраняться флаг inFrame=false'
+            );
+
+            // 3. Ошибка #errorText от сервера ADFS всегда немедленно стирает mse_sso_vault
+            const errEnv = createMockEnvironment('https://fs.utmn.ru/adfs/ls/');
+            errEnv.self = errEnv;
+            errEnv.top = errEnv;
+            setupAdfsFormDom(errEnv);
+            const errText = errEnv.document.createElement('span');
+            errText.id = 'errorText';
+            errText.textContent = 'Неверный логин или пароль';
+            errEnv.document.body.appendChild(errText);
+            const removedErrKeys = [];
+            errEnv.chrome.storage.local.get = async () => ({
+                mse_sso_vault: vault,
+                mse_sso_tried: { at: Date.now(), inFrame: true }
+            });
+            errEnv.chrome.storage.local.remove = async (keys) => {
+                removedErrKeys.push(keys);
+            };
+            executeScriptWithHook('src/sso-autologin.js', '', errEnv);
+            await new Promise(r => setImmediate(r));
+            assert.ok(removedErrKeys.includes('mse_sso_vault'), 'При явном #errorText сейф обязан удаляться');
+        });
+
+        test('content.js и injected.js: единый manifest.json отличает Firefox (moz-extension://) от Chromium, не дёргает data/survey.json без WAR и отключает GitHub-обновлятор', async () => {
+            // Сначала проверяем Chromium: несмотря на наличие gecko в едином manifest.json, канал amo НЕ выставляется
+            const envChromium = createMockEnvironment('https://utmn.modeus.org/');
+            envChromium.CustomEvent = CustomEvent;
+            envChromium.chrome.runtime.onMessage = { addListener: () => {} };
+            envChromium.chrome.storage.onChanged = { addListener: () => {} };
+            envChromium.chrome.runtime.getURL = (p) => `chrome-extension://cr-id/${p}`;
+            envChromium.chrome.runtime.getManifest = () => ({
+                version: MANIFEST_VERSION,
+                browser_specific_settings: { gecko: { id: 'modeus-student-enhancer@student1245' } },
+                web_accessible_resources: [{ resources: ['buildings.json', 'teacher_reviews.json'] }]
+            });
+            envChromium.fetch = async () => ({ ok: true, status: 200, text: async () => '{}' });
+            executeScriptWithHook('src/content.js', '', envChromium);
+            await new Promise(r => setTimeout(r, 30));
+            const verMetaChromium = envChromium.document.head.children.find(el => (el.name || el.getAttribute('name')) === 'modeus-enhancer-version');
+            assert.strictEqual(verMetaChromium?.getAttribute('data-channel'), null, 'В Chromium (chrome-extension://) data-channel="amo" не должен выставляться даже при gecko в manifest.json');
+
+            // Теперь проверяем Firefox (moz-extension://)
+            const env = createMockEnvironment('https://utmn.modeus.org/');
+            env.CustomEvent = CustomEvent;
+            env.chrome.runtime.onMessage = { addListener: () => {} };
+            env.chrome.storage.onChanged = { addListener: () => {} };
+            env.chrome.runtime.getURL = (p) => `moz-extension://ff-uuid/${p}`;
+            env.chrome.runtime.getManifest = () => ({
+                version: MANIFEST_VERSION,
+                browser_specific_settings: { gecko: { id: 'modeus-student-enhancer@student1245' } },
+                web_accessible_resources: [{ resources: ['buildings.json', 'teacher_reviews.json'] }]
+            });
+            env.localStorage.setItem('mse_debug', '1');
+
+            const fetchedUrls = [];
+            env.fetch = async (url) => {
+                fetchedUrls.push(String(url));
+                if (String(url).startsWith('moz-extension://ff-uuid/')) {
+                    return { ok: true, status: 200, text: async () => '{}' };
+                }
+                return { ok: false, status: 404, text: async () => '' };
+            };
+
+            executeScriptWithHook('src/content.js', '', env);
+            await new Promise(r => setTimeout(r, 30));
+
+            const verMeta = env.document.head.children.find(el => (el.name || el.getAttribute('name')) === 'modeus-enhancer-version');
+            assert.ok(verMeta, 'Метатег версии должен быть смонтирован');
+            assert.strictEqual(verMeta.getAttribute('data-channel'), 'amo', 'В Firefox (moz-extension://) должен выставляться data-channel="amo"');
+            assert.strictEqual(verMeta.getAttribute('data-telemetry-consent'), '1', 'По умолчанию data-telemetry-consent должен быть "1"');
+            assert.strictEqual(
+                fetchedUrls.includes('moz-extension://ff-uuid/data/survey.json'),
+                false,
+                'content.js не должен локально запрашивать data/survey.json, если файл отсутствует в web_accessible_resources'
+            );
+
+            // Теперь проверяем подавление автоматических GitHub Releases запросов в injected.js при data-channel="amo"
+            const githubRequests = [];
+            env.fetch = async (url) => {
+                githubRequests.push(String(url));
+                return { ok: true, status: 200, json: async () => ({ tag_name: 'v9.9.9' }) };
+            };
+            const hook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_AMO_TEST__ = { checkExtensionUpdate, IS_STORE_CHANNEL };
+            }`;
+            executeScriptWithHook('src/injected.js', hook, env);
+            assert.strictEqual(env.__MSE_AMO_TEST__.IS_STORE_CHANNEL, true);
+            await env.__MSE_AMO_TEST__.checkExtensionUpdate({ force: true, manual: false });
+            assert.strictEqual(
+                githubRequests.some(u => u.includes('api.github.com')),
+                false,
+                'В AMO-канале checkExtensionUpdate не должен обращаться к GitHub Releases API'
+            );
+        });
+
+        test('popup.js: отображает список отсутствующих доменов, закрывает Firefox-попап при request() и запрашивает только недостающие права', async () => {
+            const env = createMockEnvironment('moz-extension://ff-uuid/popup/popup.html');
+            env.chrome.runtime.getURL = (p) => `moz-extension://ff-uuid/${p}`;
+            let windowClosed = false;
+            env.close = () => { windowClosed = true; };
+            const doc = env.document;
+            const makeEl = (tag, id) => {
+                const el = doc.createElement(tag);
+                el.id = id;
+                doc.body.appendChild(el);
+                return el;
+            };
+
+            const toggle = makeEl('input', 'toggle');
+            makeEl('button', 'reload');
+            makeEl('span', 'autologin-status');
+            makeEl('button', 'reset-vault');
+            const permWarn = makeEl('div', 'permissions-warning');
+            const missingList = makeEl('span', 'permissions-missing-list');
+            const grantBtn = makeEl('button', 'grant-permissions');
+
+            const grantedSet = new Set(['https://utmn.modeus.org/*']);
+            let requestedOrigins = null;
+            let reloadedTabId = null;
+
+            env.chrome.storage.onChanged = { addListener: () => {} };
+            env.chrome.tabs = {
+                query: async () => [{ id: 42 }],
+                sendMessage: async () => ({ ok: true }),
+                reload: async (tabId) => { reloadedTabId = tabId; }
+            };
+            env.chrome.permissions = {
+                contains: async ({ origins }) => origins.every(o => grantedSet.has(o)),
+                request: async ({ origins }) => {
+                    requestedOrigins = origins;
+                    origins.forEach(o => grantedSet.add(o));
+                    return true;
+                }
+            };
+
+            executeScriptWithHook('popup/popup.js', '', env);
+            await new Promise(r => setTimeout(r, 20));
+
+            assert.strictEqual(toggle.checked, true);
+            assert.strictEqual(permWarn.classList.contains('is-visible'), true, 'При отозванных host_permissions должен отображаться баннер');
+            assert.strictEqual(missingList.textContent, 'fs.utmn.ru, auth.modeus.org');
+
+            grantBtn.click();
+            await new Promise(r => setTimeout(r, 20));
+
+            assert.strictEqual(windowClosed, true, 'В Firefox popup должен закрываться, чтобы не перекрывать системный запрос прав');
+            assertDeepEqual(requestedOrigins, [
+                'https://fs.utmn.ru/adfs/*',
+                'https://auth.modeus.org/*'
+            ]);
+            assert.strictEqual(permWarn.classList.contains('is-visible'), false, 'После выдачи прав баннер должен скрыться');
+            assert.strictEqual(reloadedTabId, 42, 'После выдачи прав активная вкладка должна перезагрузиться');
+        });
+
+        test('background.js: ставит бейдж "!" при отзыве прав, перезагружает вкладку и синхронизирует technicalAndInteraction в Firefox', async () => {
+            const env = createMockEnvironment('moz-extension://ff-uuid/_generated_background_page.html');
+            env.chrome.runtime.getURL = (p) => `moz-extension://ff-uuid/${p}`;
+            const localStore = {};
+            env.chrome.storage.local = {
+                get: async (keys) => {
+                    const out = {};
+                    const keyList = Array.isArray(keys) ? keys : [keys];
+                    keyList.forEach(k => { if (k in localStore) out[k] = localStore[k]; });
+                    return out;
+                },
+                set: async (obj) => { Object.assign(localStore, obj); },
+                remove: async (k) => { delete localStore[k]; }
+            };
+            let badgeText = '';
+            let badgeTitle = '';
+            let hasAll = false;
+            let hasTechConsent = true;
+            const reloadedTabs = [];
+            let onAddedCb = null;
+            let onRemovedCb = null;
+
+            env.chrome.action = {
+                setBadgeText: async ({ text }) => { badgeText = text; },
+                setBadgeBackgroundColor: async () => {},
+                setBadgeTextColor: async () => {},
+                setTitle: async ({ title }) => { badgeTitle = title; }
+            };
+            env.chrome.tabs = {
+                query: async () => [{ id: 101 }],
+                reload: async (id) => { reloadedTabs.push(id); }
+            };
+            env.chrome.permissions = {
+                contains: async (query) => {
+                    if (Array.isArray(query?.data_collection)) {
+                        return hasTechConsent;
+                    }
+                    return hasAll;
+                },
+                onAdded: { addListener: (cb) => { onAddedCb = cb; } },
+                onRemoved: { addListener: (cb) => { onRemovedCb = cb; } }
+            };
+            env.chrome.runtime.onInstalled = { addListener: () => {} };
+            env.chrome.runtime.onStartup = { addListener: () => {} };
+
+            executeScriptWithHook('src/background.js', '', env);
+            await new Promise(r => setTimeout(r, 20));
+
+            assert.strictEqual(badgeText, '!', 'При отсутствии прав должен выставляться бейдж "!"');
+            assert.ok(badgeTitle.includes('выдайте доступ'));
+            let stored = await env.chrome.storage.local.get(['mse_ff_tech_consent']);
+            assert.strictEqual(stored.mse_ff_tech_consent, true, 'В Firefox должно сохраняться состояние technicalAndInteraction');
+
+            hasAll = true;
+            hasTechConsent = false;
+            await onAddedCb({ origins: ['https://utmn.modeus.org/*'] });
+            assert.strictEqual(badgeText, '', 'После выдачи прав бейдж должен очищаться');
+            assertDeepEqual(reloadedTabs, [101], 'После выдачи прав открытая вкладка Modeus должна перезагружаться');
+            stored = await env.chrome.storage.local.get(['mse_ff_tech_consent']);
+            assert.strictEqual(stored.mse_ff_tech_consent, false, 'Отзыв/отсутствие technicalAndInteraction должен отражаться в storage');
+
+            hasAll = false;
+            onRemovedCb();
+            await new Promise(r => setTimeout(r, 20));
+            assert.strictEqual(badgeText, '!', 'При отзыве прав бейдж должен возвращаться');
+        });
+
+        test('injected.js: уважает системное согласие technicalAndInteraction в Firefox и отправляет declined/disabled_forever когда разрешено', async () => {
+            const sendCallsAllowed = [];
+            const envAllowed = createMockEnvironment('https://utmn.modeus.org/schedule-calendar/my');
+            envAllowed.CustomEvent = CustomEvent;
+            envAllowed.Request = Request;
+            const metaAllowed = envAllowed.document.createElement('meta');
+            metaAllowed.setAttribute('name', 'modeus-enhancer-version');
+            metaAllowed.content = getManifestVersion();
+            metaAllowed.setAttribute('data-channel', 'amo');
+            metaAllowed.setAttribute('data-telemetry-consent', '1');
+            envAllowed.document.head.appendChild(metaAllowed);
+            envAllowed.fetch = async (url, init) => {
+                sendCallsAllowed.push({ url, body: JSON.parse(init?.body || '{}'), credentials: init?.credentials });
+                return { ok: true, status: 200, text: async () => '{}' };
+            };
+
+            const hook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_AMO_SURVEY_TEST__ = { sendSurveyMetric, IS_STORE_CHANNEL, DEFAULT_SURVEY_WEBHOOK_URL };
+            }`;
+            executeScriptWithHook('src/injected.js', hook, envAllowed);
+            const hooksAllowed = envAllowed.__MSE_AMO_SURVEY_TEST__;
+            assert.strictEqual(hooksAllowed.IS_STORE_CHANNEL, true);
+
+            assert.strictEqual(await hooksAllowed.sendSurveyMetric('declined'), true, 'При включённом technicalAndInteraction должен отправляться declined');
+            assert.strictEqual(await hooksAllowed.sendSurveyMetric('disabled_forever'), true, 'При включённом technicalAndInteraction должен отправляться disabled_forever');
+            assert.strictEqual(await hooksAllowed.sendSurveyMetric('completed', { q1: 'Понравилось' }), true);
+            assert.strictEqual(sendCallsAllowed.length, 3);
+            assert.deepStrictEqual(sendCallsAllowed.map(c => c.body.action), ['declined', 'disabled_forever', 'completed']);
+            assert.strictEqual(sendCallsAllowed[2].credentials, 'omit');
+
+            // Если пользователь выключил technicalAndInteraction в настройках Firefox — не шлём ничего
+            metaAllowed.setAttribute('data-telemetry-consent', '0');
+            assert.strictEqual(await hooksAllowed.sendSurveyMetric('declined'), false);
+            assert.strictEqual(await hooksAllowed.sendSurveyMetric('completed', { q1: 'Ок' }), false);
+            assert.strictEqual(sendCallsAllowed.length, 3, 'При data-telemetry-consent="0" новые fetch-запросы отправляться не должны');
+
+            // В Chromium (без data-channel) статистика всегда отправляется
+            const sendCallsChromium = [];
+            const envChromium = createMockEnvironment('https://utmn.modeus.org/schedule-calendar/my');
+            envChromium.CustomEvent = CustomEvent;
+            envChromium.Request = Request;
+            const metaChromium = envChromium.document.createElement('meta');
+            metaChromium.setAttribute('name', 'modeus-enhancer-version');
+            metaChromium.content = getManifestVersion();
+            envChromium.document.head.appendChild(metaChromium);
+            envChromium.fetch = async (url, init) => {
+                sendCallsChromium.push({ url, body: JSON.parse(init?.body || '{}') });
+                return { ok: true, status: 200, text: async () => '{}' };
+            };
+            executeScriptWithHook('src/injected.js', hook, envChromium);
+            const hooksChromium = envChromium.__MSE_AMO_SURVEY_TEST__;
+            assert.strictEqual(hooksChromium.IS_STORE_CHANNEL, false);
+            assert.strictEqual(await hooksChromium.sendSurveyMetric('declined'), true);
+            const chromiumSurveyCalls = sendCallsChromium.filter(c => c.url === hooksChromium.DEFAULT_SURVEY_WEBHOOK_URL);
+            assert.strictEqual(chromiumSurveyCalls.length, 1);
+            assert.strictEqual(chromiumSurveyCalls[0].body.action, 'declined');
+        });
+    });
+
 });

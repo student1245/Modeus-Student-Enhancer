@@ -82,6 +82,12 @@ describe('Шаг 1: Архитектурные контракты, Manifest V3 �
         if (manifest.action?.default_popup) {
             referencedFiles.push(manifest.action.default_popup);
         }
+        if (manifest.background?.service_worker) {
+            referencedFiles.push(manifest.background.service_worker);
+        }
+        if (Array.isArray(manifest.background?.scripts)) {
+            referencedFiles.push(...manifest.background.scripts);
+        }
         if (Array.isArray(manifest.content_scripts)) {
             manifest.content_scripts.forEach(cs => {
                 if (cs.js) referencedFiles.push(...cs.js);
@@ -359,7 +365,7 @@ describe('Шаг 1: Архитектурные контракты, Manifest V3 �
 
     test('Тест 6: Детектор неиспользуемых функций в src/*.js и проверка verify-icons.js', () => {
         // 1. Проверка неиспользуемых именованных функций
-        const srcFiles = ['src/injected.js', 'src/pe-module.js', 'src/shared-utils.js', 'src/content.js', 'src/keeper-early.js', 'src/sso-autologin.js', 'src/icons.js'];
+        const srcFiles = ['src/injected.js', 'src/pe-module.js', 'src/shared-utils.js', 'src/content.js', 'src/keeper-early.js', 'src/sso-autologin.js', 'src/icons.js', 'src/background.js'];
 
         srcFiles.forEach(fileRel => {
             const cleanCode = stripComments(readProjectFile(fileRel));
@@ -408,6 +414,114 @@ describe('Шаг 1: Архитектурные контракты, Manifest V3 �
                 );
             });
         });
+    });
+
+    test('Тест 7: Контракт единого кросс-браузерного manifest.json и data/rules.json', () => {
+        const manifest = parseJsonFile('manifest.json');
+        assert.strictEqual(
+            fs.existsSync(path.join(ROOT_DIR, 'tools-src', 'build-firefox.js')),
+            false,
+            'Отдельный генератор build-firefox.js не должен существовать при едином manifest.json'
+        );
+
+        const gecko = manifest.browser_specific_settings?.gecko;
+        assert.ok(gecko && typeof gecko === 'object', 'В едином manifest.json должен присутствовать browser_specific_settings.gecko');
+        assert.ok(typeof gecko.id === 'string' && gecko.id.includes('@'), 'gecko.id должен быть валидным ID расширения');
+        assert.ok(parseFloat(gecko.strict_min_version) >= 140.0, 'gecko.strict_min_version должен быть >= 140.0 для поддержки data_collection_permissions');
+        const geckoAndroid = manifest.browser_specific_settings?.gecko_android;
+        assert.ok(
+            geckoAndroid && parseFloat(geckoAndroid.strict_min_version) >= 142.0,
+            'gecko_android.strict_min_version должен быть >= 142.0 для исключения предупреждений web-ext lint по data_collection_permissions'
+        );
+        assert.deepStrictEqual(
+            gecko.data_collection_permissions?.required,
+            ['none'],
+            'data_collection_permissions.required должен быть ["none"]'
+        );
+        assert.ok(
+            Array.isArray(gecko.data_collection_permissions?.optional) &&
+            gecko.data_collection_permissions.optional.includes('technicalAndInteraction'),
+            'data_collection_permissions.optional должен содержать technicalAndInteraction для статистики опросов'
+        );
+
+        assert.ok(
+            manifest.permissions.includes('declarativeNetRequestWithHostAccess'),
+            'Единый manifest.json должен использовать кросс-браузерный declarativeNetRequestWithHostAccess'
+        );
+        assert.strictEqual(
+            manifest.permissions.includes('declarativeNetRequest'),
+            false,
+            'В manifest.json не должно оставаться старого declarativeNetRequest'
+        );
+        assert.strictEqual(
+            manifest.background?.service_worker,
+            'src/background.js',
+            'Корневой manifest.json должен подключать background.service_worker для Chromium'
+        );
+        assert.strictEqual(
+            manifest.background?.scripts,
+            undefined,
+            'Корневой manifest.json не должен содержать background.scripts, чтобы Chromium не показывал предупреждение в разделе Ошибки (scripts подставляется при сборке AMO)'
+        );
+        assert.ok(
+            fs.existsSync(path.join(ROOT_DIR, 'src', 'background.js')),
+            'Файл src/background.js должен существовать на диске'
+        );
+
+        const rules = parseJsonFile('data/rules.json');
+        rules.forEach(rule => {
+            const removedHeaders = (rule.action?.responseHeaders || []).map(h => h.header);
+            assert.ok(
+                removedHeaders.includes('x-frame-options') && removedHeaders.includes('content-security-policy'),
+                `Правило #${rule.id} (${rule.condition?.urlFilter}) должно снимать и x-frame-options, и content-security-policy для sub_frame`
+            );
+        });
+    });
+
+    test('Тест 8: Контракт CI/релиза (единый ZIP + AMO) и документации Privacy/AMO', () => {
+        const releaseYml = readProjectFile('.github/workflows/release.yml');
+        assert.ok(
+            releaseYml.includes('Modeus-Student-Enhancer-${{ github.ref_name }}.zip'),
+            'release.yml должен собирать привычный единый архив Modeus-Student-Enhancer-<tag>.zip для Chromium-браузеров'
+        );
+        assert.strictEqual(
+            releaseYml.includes('-chrome.zip') || releaseYml.includes('-firefox.zip'),
+            false,
+            'release.yml не должен дробить релизные активы на -chrome.zip и -firefox.zip'
+        );
+        assert.ok(
+            releaseYml.includes('web-ext sign') && releaseYml.includes('--channel=listed'),
+            'release.yml должен содержать шаг автоматической отправки в AMO через web-ext sign --channel=listed'
+        );
+        assert.ok(
+            releaseYml.includes('delete chromium.browser_specific_settings') && releaseYml.includes('firefox.background'),
+            'release.yml должен адаптировать background и поля манифеста отдельно для Chromium-архива и AMO-пакета'
+        );
+        assert.strictEqual(
+            releaseYml.includes('data/survey.json'),
+            false,
+            'Черновик data/survey.json не должен попадать в релизный allowlist'
+        );
+
+        const ciYml = readProjectFile('.github/workflows/ci.yml');
+        assert.ok(
+            ciYml.includes('web-ext lint') && ciYml.includes('m.background = { scripts:'),
+            'ci.yml должен прогонять web-ext lint с AMO-совместимой подменой background.scripts'
+        );
+
+        const privacyMd = readProjectFile('PRIVACY.md');
+        assert.ok(
+            privacyMd.includes('data_collection_permissions') &&
+            privacyMd.includes('technicalAndInteraction') &&
+            privacyMd.includes('declarativeNetRequestWithHostAccess'),
+            'PRIVACY.md должен документировать data_collection_permissions, technicalAndInteraction и declarativeNetRequestWithHostAccess'
+        );
+
+        const manifest = parseJsonFile('manifest.json');
+        assert.ok(
+            /^\d+\.\d+\.\d+$/.test(manifest.version),
+            `Версия в manifest.json должна соответствовать SemVer (получено: ${manifest.version})`
+        );
     });
 
 });
