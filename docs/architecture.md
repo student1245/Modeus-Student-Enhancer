@@ -661,15 +661,15 @@ modeus-beta/
      node --test tools-src/3-live-chrome-layout.test.js
      ```
    * **Общие хелперы (`tools-src/test-helpers.js`):** Общие файловые утилиты (`readProjectFile`, `parseJsonFile`, `getManifestVersion`), инструментирование модулей (`instrumentScriptWithHook`) и моки `localStorage`/`sessionStorage` вынесены в единый модуль без дублирования между Шагами 1–3.
-   * **Состав проверок Шага 1 (`1-static-contracts.test.js`, 6 тестов):**
-     * Валидность `manifest.json`, локальных баз данных (`buildings.json`, `teacher_reviews.json`, `data/rules.json`, `data/survey.json`) и синтаксиса всех JS-файлов (включая `tools-src/test-helpers.js` и `src/shared-utils.js`) через `new vm.Script()`.
+   * **Состав проверок Шага 1 (`1-static-contracts.test.js`, 8 тестов):**
+     * Валидность единого [`manifest.json`](../manifest.json) (Chromium + Firefox MV3), локальных баз данных (`buildings.json`, `teacher_reviews.json`, `data/rules.json`, `data/survey.json`), CI/релизного пайплайна (`ci.yml`, `release.yml`), документации (`PRIVACY.md`) и синтаксиса всех JS-файлов (`src/*.js`, `popup/*.js`, `tools-src/*.js`) через `new vm.Script()`.
      * Физическое существование всех файлов, зарегистрированных в манифесте.
      * Строгая изоляция миров Chromium: скрипты Main World (`src/injected.js`, `src/pe-module.js`, `src/icons.js`, `src/shared-utils.js`) не дублируются в `content_scripts` и не содержат обращений к привилегированным `chrome.*` API, а ключ сейфа `mse_sso_vault` изолирован в `sso-autologin.js` / `content.js`.
      * Инвариант безопасности Declarative Net Request: все правила в `data/rules.json` ограничены строго `["sub_frame"]` (запрет `main_frame`) и целевыми доменами `fs.utmn.ru` / `auth.modeus.org`.
      * Контракт синхронного DOM-моста `<meta>` (5 метатегов) и экспорт полного публичного Console API из раздела 4.2 в `window`.
      * Детектор мёртвого CSS: выявление забытых `.class` и неиспользуемых `#id`-селекторов в `styles/styles.css` и `styles/pe-styles.css` с фильтрацией нативных классов Modeus/FullCalendar/Bootstrap.
-     * Детектор мёртвых функций в `src/*.js`, верификация Zero-Raw-SVG (23/23 иконок) и проверка на 0 системных эмодзи.
-   * **Состав проверок Шага 2 (`2-unit-and-dom.test.js`, 52 теста):**
+     * Детектор мёртвых функций в `src/*.js`, верификация Zero-Raw-SVG (25/25 иконок) и проверка на 0 системных эмодзи.
+   * **Состав проверок Шага 2 (`2-unit-and-dom.test.js`, 70 тестов):**
      * Версия манифеста считывается динамически из `manifest.json` (`getManifestVersion()`).
      * Сессия, токены и холодный старт (`keeper-early.js`): парсинг JWT payload с base64url символами и отсутствующим паддингом, расчёт истечения токенов, валидация сессии, обработка хэша `#mse_logout=1` и сохранение сессионных токенов при авторизации `#access_token=...`.
      * Криптография и автовход ADFS (`sso-autologin.js`): шифрование и дешифрование учётных данных AES-GCM (256 бит, Web Crypto API), уникальность векторов инициализации (IV) и устойчивость к битому шифротексту/ключам.
@@ -678,9 +678,9 @@ modeus-beta/
      * Умный подбор физкультуры (`pe-module.js`): градация доступности слотов `getSlotsStatusClass` (`slots-ok`, `slots-low`, `slots-zero`), геокодирование корпусов ТюмГУ `resolveCampus`, расчёт временных слотов `getSlotIndex` (0..6), детектор конфликтов в расписании `getConflict`, формирование бейджей отзывов преподавателей `getTeacherRatingBadgeHtml`, двухстрочная разметка `createSportCardElement` / `createBusyCardHtml`, полноэкранная разметка DOM и поповер друга в `openModal`, а также fallback API при повреждённом `mse_friends_list`.
      * Парсер обновлений GitHub и таргетинг опросов (`injected.js`): семантическое сравнение версий `compareSemVer` / `isVersionGreater`, парсинг скрытых блоков release highlights (`<!-- highlights ... -->`), очистка Markdown-разметки от ссылок и заголовков `cleanMarkdownText` / `extractReleaseHighlights`, машина состояний анти-спама обновлений (пауза 12ч при клике мимо, 72ч при скрытии, второй автопоказ после истечения интервала, отключение автопоказа при >=2), соблюдение критериев таргетинга опросов (`minDaysSinceInstall`, `minQualifiedDays`, `minTotalActiveSeconds`) и валидация ответов `isQuestionAnswerValid`.
      * Детерминированная очистка ресурсов `stopAndCleanUp` (`injected.js`): отмена таймеров `clearInterval`/`clearTimeout`, снятие слушателей событий, удаление добавленных элементов интерфейса (`#mse-search-wrapper`, `#mse-friends-menu`, `mse-update-popover`, `.mse-toast-container`).
-   * **Состав проверок Шага 3 (`3-live-chrome-layout.test.js`, 10 полностью изолированных тестов):**
+   * **Состав проверок Шага 3 (`3-live-chrome-layout.test.js`, 11 полностью изолированных тестов):**
      * Подключение через нативный CDP без внешних зависимостей (`globalThis.fetch` и `globalThis.WebSocket` в Node.js 24+) к Debug Chrome на порту `9222` с graceful `t.skip` при офлайн прогоне.
-     * Полная изоляция каждого тест-кейса (`resetSandboxDom` в `beforeEach` и модульные билдеры `mountCalendarToolbarStage` / `mountPeModalStage`): любой из 10 тестов запускается автономно в произвольном порядке с боевыми стилями `styles.css` + `pe-styles.css` и отключением анимаций.
+     * Полная изоляция каждого тест-кейса (`resetSandboxDom` в `beforeEach` и модульные билдеры `mountCalendarToolbarStage` / `mountPeModalStage`): любой из 11 тестов запускается автономно в произвольном порядке с боевыми стилями `styles.css` + `pe-styles.css` и отключением анимаций.
      * Верхний тулбар календаря: проверка строгой высоты ровно `34px` (`Math.round(height) === 34`, `getComputedStyle === '34px'`) для всех элементов (`.ver-pill-btn`, `.icon-btn`, `.split-btn`, `.pill-check`) и их оптическое выравнивание в одну горизонтальную линию (`|top_A - top_B| <= 1px`).
      * Поповер обновления `.ver-popover`: позиционирование строго под кнопкой `.ver-pill-btn` с нормативным зазором 8..14px, выравнивание по правому краю (`|right_popover - right_btn| <= 2px`), ширина 320px и отсутствие выхода за правый край окна браузера.
      * Карточка занятости `.busy-card`: физический прирост высоты при клике (`heightExpanded >= heightCollapsed + 20px`) за счёт снятия `-webkit-line-clamp: 2` и поворот векторного шеврона на 180° (`matrix(-1, 0, 0, -1, 0, 0)`).
@@ -693,8 +693,8 @@ modeus-beta/
 
 6. **Непрерывная интеграция (GitHub Actions CI — `.github/workflows/ci.yml`):**
    * Все 3 шага тестовой системы выполняются автоматически в облачном окружении `ubuntu-latest` (Node.js 24) при каждом `push` в ветку `main` и при создании `pull_request`.
-   * Перед запуском тестового раннера CI-пайплайн поднимает браузер `google-chrome` в headless-режиме (`--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size=1280,800 --remote-debugging-port=9222 about:blank &`) и дожидается готовности порта `9222` через `curl http://127.0.0.1:9222/json/version`. Это обеспечивает полноценное прохождение всех 68 тестов (6 статических контрактов + 52 юнит/DOM + 10 живых CDP-тестов в Blink).
-   * Каталог `.github/` принудительно исключается из релизного ZIP-архива расширения правилом `-x "*.github*"` в `.github/workflows/release.yml`, гарантируя отсутствие CI-конфигураций и служебных файлов в продакшен-бандлах.
+   * Перед запуском тестового раннера CI-пайплайн поднимает браузер `google-chrome` в headless-режиме (`--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size=1280,800 --remote-debugging-port=9222 about:blank &`), дожидается готовности порта `9222` и прогоняет все 89 тестов (8 статических контрактов + 70 юнит/DOM + 11 живых CDP-тестов в Blink), а также валидатор `web-ext lint` для пакета Firefox/AMO.
+   * Каталоги `.github/`, `docs/`, `icons/svg/` и черновик `data/survey.json` исключаются из релизного архива: `.github/workflows/release.yml` из единого [`manifest.json`](../manifest.json) собирает `Modeus-Student-Enhancer-<tag>.zip` (без `browser_specific_settings` для Chromium) и (при наличии `AMO_JWT_ISSUER` / `AMO_JWT_SECRET`) автоматически отправляет AMO-пакет с `background.scripts` в Mozilla Add-ons через `web-ext sign --channel=listed`.
 
    > [!IMPORTANT]
    > **Правило верификации изменений:**
