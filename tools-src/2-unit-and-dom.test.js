@@ -221,10 +221,61 @@ class MockElement {
     }
 
     appendChild(child) {
+        if (child?.nodeType === 11) {
+            const kids = [...child.childNodes];
+            kids.forEach(kid => this.appendChild(kid));
+            child.children = [];
+            child.childNodes = [];
+            return child;
+        }
         child.parentElement = this;
         this.children.push(child);
         this.childNodes.push(child);
         return child;
+    }
+    get previousElementSibling() {
+        if (!this.parentElement) return null;
+        const siblings = this.parentElement.children.filter(c => c.nodeType === 1);
+        const idx = siblings.indexOf(this);
+        return idx > 0 ? siblings[idx - 1] : null;
+    }
+    insertAdjacentElement(position, element) {
+        if (!element) return null;
+        if (position === 'beforeend') return this.appendChild(element);
+        if (!this.parentElement) return null;
+        const children = this.parentElement.children;
+        const childNodes = this.parentElement.childNodes;
+        const idx = children.indexOf(this);
+        if (idx === -1) return null;
+        element.parentElement = this.parentElement;
+        if (position === 'beforebegin') {
+            children.splice(idx, 0, element);
+            const nodeIdx = childNodes.indexOf(this);
+            childNodes.splice(nodeIdx !== -1 ? nodeIdx : idx, 0, element);
+            return element;
+        }
+        if (position === 'afterend') {
+            children.splice(idx + 1, 0, element);
+            const nodeIdx = childNodes.indexOf(this);
+            childNodes.splice(nodeIdx !== -1 ? nodeIdx + 1 : idx + 1, 0, element);
+            return element;
+        }
+        return null;
+    }
+    replaceWith(replacement) {
+        if (!this.parentElement || !replacement) return;
+        const nodes = replacement.nodeType === 11 ? [...replacement.childNodes] : [replacement];
+        const parent = this.parentElement;
+        const idx = parent.children.indexOf(this);
+        const nodeIdx = parent.childNodes.indexOf(this);
+        nodes.forEach(n => { n.parentElement = parent; });
+        if (idx !== -1) parent.children.splice(idx, 1, ...nodes);
+        if (nodeIdx !== -1) parent.childNodes.splice(nodeIdx, 1, ...nodes);
+        if (replacement.nodeType === 11) {
+            replacement.children = [];
+            replacement.childNodes = [];
+        }
+        this.parentElement = null;
     }
     removeChild(child) {
         const idx = this.children.indexOf(child);
@@ -415,9 +466,16 @@ class MockElement {
         let curr = this;
         const clean = selector.trim();
         while (curr) {
-            if (clean.startsWith('[data-action]') && curr.dataset?.action) return curr;
-            if (clean.startsWith('.') && curr.classList?.contains(clean.slice(1))) return curr;
-            if (clean.startsWith('#') && curr.id === clean.slice(1)) return curr;
+            if (clean.startsWith('[') && clean.endsWith(']')) {
+                const attrName = clean.slice(1, -1).split('=')[0].trim().toLowerCase();
+                if (curr.hasAttribute?.(attrName)) return curr;
+            } else if (clean.startsWith('.') && curr.classList?.contains(clean.slice(1))) {
+                return curr;
+            } else if (clean.startsWith('#') && curr.id === clean.slice(1)) {
+                return curr;
+            } else if (/^[a-z0-9-]+$/i.test(clean) && curr.tagName === clean.toUpperCase()) {
+                return curr;
+            }
             curr = curr.parentElement;
         }
         return null;
@@ -3193,6 +3251,331 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
 
             env.window.MSE_PE.resetFilters();
             assert.strictEqual(overlay.dataset.peDay, 'all', 'resetFilters должен возвращать показ всей недели');
+        });
+
+        test('injected.js: мобильное расписание — корпуса, отзывы и фильтр общих пар внутри drawer', () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/schedule-calendar/mobile?calendar=%7B%22view%22:%22agendaDay%22,%22date%22:%222026-12-19%22%7D');
+            env.CustomEvent = CustomEvent;
+
+            const addMeta = (name, obj) => {
+                const bytes = new TextEncoder().encode(JSON.stringify(obj));
+                const meta = env.document.createElement('meta');
+                meta.setAttribute('name', name);
+                meta.content = Buffer.from(bytes).toString('base64');
+                env.document.head.appendChild(meta);
+            };
+            addMeta('modeus-buildings-map', { '11': 'Главный корпус (Ленина 23)' });
+            addMeta('modeus-teacher-reviews', {
+                'Каркашова Мария Алексеевна': {
+                    emoji: '👍',
+                    type: 'Положительная',
+                    review: '• Доброжелательно принимает зачёты.'
+                }
+            });
+            env.localStorage.setItem('mse_friends_list', JSON.stringify([
+                { id: 'friend-1', fullName: 'Никитина Вероника Юрьевна' }
+            ]));
+
+            const hook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_MOB_SCHED__ = {
+                    enhanceBuildingNames,
+                    enhanceTeacherTooltips,
+                    ensureMobileFilterPanel,
+                    linkDomEventsToCache,
+                    highlightEventsForStudents,
+                    clearSearch,
+                    generateFriendUrl,
+                    extractTeacherDiscipline,
+                    eventCache,
+                    uniqueStudents,
+                    stopAndCleanUp
+                };
+            }`;
+            executeScriptWithHook('src/injected.js', hook, env);
+
+            env.document.body.innerHTML = `
+                <mds-schedule-calendar-mobile>
+                    <div class="filter-container">
+                        <button class="filter-button" type="button"><i class="fa fa-filter"></i></button>
+                    </div>
+                    <div class="day day-selected"><div class="day-info"><div class="date">19</div></div></div>
+                    <mds-schedule-calendar-mobile-event>
+                        <div class="event" id="mob-ev-1">
+                            <div><span class="event-time"><span class="start">12:05</span><span class="end"> - 13:35</span></span></div>
+                            <a class="event-name">Revision Lesson</a>
+                            <div class="event-course-unit">Английский язык</div>
+                            <div class="event-teachers">Каркашова Мария Алексеевна</div>
+                            <div class="event-location"><i class="fa fa-map-marker"></i></div>
+                        </div>
+                    </mds-schedule-calendar-mobile-event>
+                    <mds-schedule-calendar-mobile-event>
+                        <div class="event" id="mob-ev-2">
+                            <div><span class="event-time"><span class="start">14:05</span><span class="end"> - 15:35</span></span></div>
+                            <a class="event-name">Философия</a>
+                            <div class="event-course-unit">Философия</div>
+                            <div class="event-teachers">Сидоров Иван Петрович</div>
+                            <div class="event-location"><i class="fa fa-map-marker"></i></div>
+                        </div>
+                    </mds-schedule-calendar-mobile-event>
+                    <mds-schedule-calendar-mobile-filter>
+                        <div class="filter-block">
+                            <div class="filter-header"><div class="back-area">Назад</div></div>
+                            <form></form>
+                        </div>
+                    </mds-schedule-calendar-mobile-filter>
+                    <mds-schedule-calendar-event-card>
+                        <div class="course-unit"><a>Английский язык</a></div>
+                        <div class="event-name"><a>Revision Lesson</a></div>
+                        <div class="event-teachers"><span class="field-label">Преподаватели</span></div>
+                        <div class="p-accordion-header"><span class="subtext">12:05–13:35 Корпус-11 / 316</span></div>
+                        <a class="building"><i class="fa fa-map-marker"></i></a>
+                        <div class="p-accordion-content"><ul><li><p class="field-label">Преподаватели (1)</p><div class="field-value"><p class="italic">Петров Сергей Игоревич</p></div></li>
+                            <li><p class="field-label">Аудитория</p><p class="field-value">Корпус-11 / 316</p></li></ul></div>
+                    </mds-schedule-calendar-event-card>
+                </mds-schedule-calendar-mobile>
+            `;
+            env.document.querySelector('#mob-ev-1 .event-location').appendChild(env.document.createTextNode('Корпус-11 / 316'));
+            env.document.querySelector('#mob-ev-2 .event-location').appendChild(env.document.createTextNode('Корпус-11 / 201'));
+            env.document.querySelector('mds-schedule-calendar-event-card .event-teachers').appendChild(env.document.createTextNode('Каркашова Мария Алексеевна'));
+            env.document.querySelector('mds-schedule-calendar-event-card a.building').appendChild(env.document.createTextNode('Корпус-11 '));
+
+            const h = env.__MSE_MOB_SCHED__;
+
+            // 1. Подмена корпусов сохраняет <i> и работает на карточках + в аккордеоне
+            h.enhanceBuildingNames();
+            const ev1Loc = env.document.querySelector('#mob-ev-1 .event-location');
+            assert.ok(ev1Loc.querySelector('i.fa-map-marker'), 'Иконка локации <i> должна сохраняться');
+            assert.strictEqual(ev1Loc.textContent.trim(), 'Главный корпус (Ленина 23) / 316');
+            assert.ok(env.document.querySelector('mds-schedule-calendar-event-card .subtext').textContent.includes('Главный корпус (Ленина 23)'));
+            assert.ok(env.document.querySelector('mds-schedule-calendar-event-card a.building i.fa-map-marker'));
+            assert.strictEqual(env.document.querySelector('mds-schedule-calendar-event-card a.building').textContent.trim(), 'Главный корпус (Ленина 23)');
+
+            // 2. Преподаватели: отзыв на карточке без чипа "оставить", а в детальной карточке с чипом и дисциплиной
+            h.enhanceTeacherTooltips();
+            const schedTeacher = env.document.querySelector('#mob-ev-1 .event-teachers .mse-mobile-teacher-name');
+            assert.ok(schedTeacher.classList.contains('mse-teacher-has-review'));
+            assert.strictEqual(env.document.querySelector('#mob-ev-2 .mse-teacher-add-chip'), null, 'На списке расписания не должно быть пустых чипов');
+            const detailEmptyTeacher = env.document.querySelector('mds-schedule-calendar-event-card p.italic');
+            assert.ok(detailEmptyTeacher.querySelector('.mse-teacher-add-chip'), 'В карточке события должен быть чип для нового отзыва');
+            assert.strictEqual(h.extractTeacherDiscipline(detailEmptyTeacher), 'Английский язык / Revision Lesson');
+
+            schedTeacher.click();
+            assert.ok(env.document.getElementById('teacher-tooltip'), 'Тап по преподавателю в карточке расписания открывает отзыв');
+
+            // 3. Привязка кэша, фильтр общих пар внутри filter-block и подсветка карточек
+            h.uniqueStudents.set('Никитина Вероника Юрьевна', {
+                id: 'friend-1',
+                fullName: 'Никитина Вероника Юрьевна',
+                details: 'ИСТ'
+            });
+            h.uniqueStudents.set('Андреев Антон Олегович', {
+                id: 'stud-2',
+                fullName: 'Андреев Антон Олегович',
+                details: 'ПИ'
+            });
+            h.eventCache.set('ev-uuid-1', {
+                name: 'Revision Lesson',
+                fullDisplayName: 'АЯ / Revision Lesson',
+                courseUnitName: 'Английский язык',
+                startsAtLocal: '2026-12-19T12:05:00',
+                attendees: new Set(['Никитина Вероника Юрьевна'])
+            });
+            h.eventCache.set('ev-uuid-2', {
+                name: 'Философия',
+                fullDisplayName: 'Фил / Философия',
+                courseUnitName: 'Философия',
+                startsAtLocal: '2026-12-19T14:05:00',
+                attendees: new Set(['Андреев Антон Олегович'])
+            });
+
+            assert.strictEqual(h.linkDomEventsToCache(), 2);
+            h.ensureMobileFilterPanel();
+
+            const filterPanel = env.document.getElementById('mse-mobile-filter-panel');
+            assert.ok(filterPanel, 'Панель общих пар должна монтироваться внутрь мобильного фильтра');
+            assert.strictEqual(filterPanel.previousElementSibling.tagName, 'FORM');
+
+            // Открываем список друзей кнопкой "Выбрать" и отмечаем друга
+            const friendsBtn = env.document.getElementById('mse-mobile-friends-btn');
+            const allFriendsBtn = env.document.getElementById('mse-mobile-all-friends-btn');
+            const friendsDropdown = env.document.getElementById('mse-mobile-friends-dropdown');
+            assert.strictEqual(friendsDropdown.style.display, 'none');
+            friendsBtn.click();
+            assert.strictEqual(friendsDropdown.style.display, 'flex');
+            assert.strictEqual(friendsBtn.classList.contains('is-open'), true);
+
+            const friendItem = Array.from(friendsDropdown.querySelectorAll('.mse-mf-friend-item'))
+                .find(btn => btn.getAttribute('data-mse-friend-name') === 'Никитина Вероника Юрьевна');
+            assert.ok(friendItem);
+            friendItem.click();
+
+            const box1 = env.document.getElementById('mob-ev-1');
+            const box2 = env.document.getElementById('mob-ev-2');
+            assert.strictEqual(box1.classList.contains('search-highlight'), true);
+            assert.ok(box1.querySelector('.mse-mobile-match-badge')?.textContent.includes('Никитина'));
+            assert.strictEqual(box2.classList.contains('search-fade'), true);
+            assert.strictEqual(env.document.querySelector('button.filter-button').classList.contains('mse-mobile-filter-active'), true);
+            assert.strictEqual(allFriendsBtn.classList.contains('is-active'), true);
+            assert.strictEqual(env.document.getElementById('mse-mobile-selected-count').textContent, '1');
+            assert.ok(env.document.getElementById('mse-mobile-selected-summary').textContent.includes('Никитина'));
+
+            // Поиск однокурсника по тексту внутри мобильного фильтра
+            const searchInput = env.document.getElementById('mse-mobile-search-input');
+            searchInput.value = 'андреев';
+            searchInput.dispatchEvent({ type: 'input', target: searchInput });
+            const suggestion = env.document.querySelector('#mse-mobile-suggestions .suggestion-item');
+            assert.ok(suggestion && suggestion.getAttribute('data-name') === 'Андреев Антон Олегович');
+            suggestion.click();
+            assert.strictEqual(box2.classList.contains('search-highlight'), true);
+            assert.strictEqual(env.document.getElementById('mse-mobile-selected-count').textContent, '2');
+            assert.strictEqual(env.document.getElementById('mse-mobile-apply-count').textContent, '2');
+
+            // Проверка сводной зелёной строки и раскрытия списка выбранных
+            const selectedToggle = env.document.getElementById('mse-mobile-selected-toggle');
+            const selectedDropdown = env.document.getElementById('mse-mobile-selected-dropdown');
+            selectedToggle.click();
+            assert.strictEqual(selectedDropdown.style.display, 'flex');
+            assert.strictEqual(selectedDropdown.querySelectorAll('.selected-item').length, 2);
+
+            // Кнопка "Показать общие пары" закрывает открытые списки и drawer через .back-area
+            let drawerClosed = false;
+            env.document.querySelector('mds-schedule-calendar-mobile-filter .back-area').addEventListener('click', () => {
+                drawerClosed = true;
+            });
+            filterPanel.querySelector('[data-mse-action="apply-close"]').click();
+            assert.strictEqual(drawerClosed, true);
+            assert.strictEqual(selectedDropdown.style.display, 'none');
+
+            // Повторное нажатие "Все друзья" в 1 тап снимает друзей, оставляя поиск без ошибок
+            allFriendsBtn.click();
+            assert.strictEqual(allFriendsBtn.classList.contains('is-active'), false);
+            assert.strictEqual(env.document.getElementById('mse-mobile-selected-count').textContent, '1');
+
+            // generateFriendUrl на мобильной странице сохраняет /schedule-calendar/mobile
+            assert.ok(h.generateFriendUrl('friend-1').includes('/schedule-calendar/mobile?eventsFilter='));
+
+            // Очистка поиска и stopAndCleanUp
+            h.clearSearch();
+            assert.strictEqual(box1.classList.contains('search-highlight'), false);
+            assert.strictEqual(env.document.querySelector('.mse-mobile-match-badge'), null);
+            h.stopAndCleanUp();
+            assert.strictEqual(env.document.getElementById('mse-mobile-filter-panel'), null);
+        });
+
+        test('injected.js: мобильные оценки (/lessons-list) и баннер умного пикера ФК на Ionic', () => {
+            // А. Мобильные оценки внутри предмета (/students-app/mobile-results/lessons-list/<courseId>)
+            const gradesEnv = createMockEnvironment('https://utmn.modeus.org/students-app/mobile-results/lessons-list/cu-mob-1?openTab=0');
+            gradesEnv.CustomEvent = CustomEvent;
+            const gradesHook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_MOB_GRADES__ = {
+                    storeCourseLessonTechnologies,
+                    enhanceMobileLessonsList
+                };
+            }`;
+            executeScriptWithHook('src/injected.js', gradesHook, gradesEnv);
+
+            gradesEnv.document.body.innerHTML = `
+                <modeus-student-results-mobile-lessons>
+                    <div class="lessons-list">
+                        <div class="lesson-wrap" id="row-partial">
+                            <a class="lesson-name"><span>Лаба 1</span></a>
+                            <div class="lesson-results"><span>3</span></div>
+                        </div>
+                        <div class="lesson-wrap" id="row-full">
+                            <a class="lesson-name"><span>Лаба 2</span></a>
+                            <div class="lesson-results"><span>4</span></div>
+                        </div>
+                        <div class="lesson-wrap" id="row-future">
+                            <a class="lesson-name"><span>Контрольная</span></a>
+                            <div class="lesson-results"><span>–</span></div>
+                        </div>
+                        <div class="lesson-wrap" id="row-decimal">
+                            <a class="lesson-name"><span>Итоговая КР</span></a>
+                            <div class="lesson-results"><span>9.5</span></div>
+                        </div>
+                        <div class="lesson-wrap" id="row-unknown">
+                            <a class="lesson-name"><span>Бонус</span></a>
+                            <div class="lesson-results"><span>2</span></div>
+                        </div>
+                    </div>
+                </modeus-student-results-mobile-lessons>
+            `;
+            gradesEnv.document.querySelector('#row-partial a.lesson-name').setAttribute('href', '/students-app/mobile-results/lessons-list/cu-mob-1/lesson/les-1?openTab=0');
+            gradesEnv.document.querySelector('#row-full a.lesson-name').setAttribute('href', '/students-app/mobile-results/lessons-list/cu-mob-1/lesson/les-2?openTab=0');
+            gradesEnv.document.querySelector('#row-future a.lesson-name').setAttribute('href', '/students-app/mobile-results/lessons-list/cu-mob-1/lesson/les-3?openTab=0');
+            gradesEnv.document.querySelector('#row-decimal a.lesson-name').setAttribute('href', '/students-app/mobile-results/lessons-list/cu-mob-1/lesson/les-4?openTab=0');
+            gradesEnv.document.querySelector('#row-unknown a.lesson-name').setAttribute('href', '/students-app/mobile-results/lessons-list/cu-mob-1/lesson/les-unk?openTab=0');
+
+            gradesEnv.__MSE_MOB_GRADES__.storeCourseLessonTechnologies('cu-mob-1', {
+                lessonTechnologies: [
+                    { lessonId: 'les-1', lessonName: 'Лаба 1', controlObjects: [{ index: 0, maxValue: 4 }] },
+                    { lessonId: 'les-2', lessonName: 'Лаба 2', controlObjects: [{ index: 0, maxValue: 4 }] },
+                    { lessonId: 'les-3', lessonName: 'Контрольная', controlObjects: [{ index: 0, maxValue: 5 }] },
+                    { lessonId: 'les-4', lessonName: 'Итоговая КР', controlObjects: [{ index: 0, maxValue: 10 }] }
+                ]
+            });
+            gradesEnv.__MSE_MOB_GRADES__.enhanceMobileLessonsList();
+
+            const partialRes = gradesEnv.document.querySelector('#row-partial .lesson-results');
+            assert.strictEqual(partialRes.querySelector('.mse-max-grade').textContent, ' /4');
+            assert.strictEqual(partialRes.querySelector('.mse-max-done'), null);
+
+            const fullRes = gradesEnv.document.querySelector('#row-full .lesson-results');
+            assert.ok(fullRes.querySelector('.mse-max-done'), 'Полный балл должен отмечаться .mse-max-done');
+            assert.strictEqual(fullRes.querySelector('.mse-max-grade'), null, 'При достижении максимума /макс рядом с баллом не выводится');
+
+            const decimalRes = gradesEnv.document.querySelector('#row-decimal .lesson-results');
+            assert.strictEqual(decimalRes.querySelector('.mse-max-grade').textContent, ' /10');
+            assert.strictEqual(decimalRes.querySelector('.mse-max-done'), null);
+
+            const futureRes = gradesEnv.document.querySelector('#row-future .lesson-results');
+            assert.strictEqual(futureRes.querySelector('.mse-max-grade').textContent, ' /5');
+
+            const unknownRes = gradesEnv.document.querySelector('#row-unknown .lesson-results');
+            assert.ok(unknownRes.querySelector('.mse-max-unknown'));
+            assert.strictEqual(unknownRes.querySelector('.mse-max-unknown').textContent, ' / ?');
+
+            // Повторный вызов не дублирует бейджи
+            gradesEnv.__MSE_MOB_GRADES__.enhanceMobileLessonsList();
+            assert.strictEqual(partialRes.querySelectorAll('.mse-max-grade').length, 1);
+
+            // Б. Мобильный выбор ФК на Ionic (/learning-path-selection-mobile/menus/<id>/student/<id>)
+            const peEnv = createMockEnvironment('https://utmn.modeus.org/learning-path-selection-mobile/menus/11111111-2222-3333-4444-555555555555/student/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee');
+            peEnv.CustomEvent = CustomEvent;
+            const peHook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_MOB_PE__ = {
+                    enhanceSmartPickerBanner,
+                    parsePeCampaignPathParams,
+                    isSelectionMenusPage
+                };
+            }`;
+            executeScriptWithHook('src/injected.js', peHook, peEnv);
+
+            peEnv.document.body.innerHTML = `
+                <app-selection-menu>
+                    <ion-content>
+                        <app-selection-menu-info-card><h3><b>«Физическая культура» 2026/2027 (зима)</b></h3></app-selection-menu-info-card>
+                        <app-selection-menu-elements-lists></app-selection-menu-elements-lists>
+                    </ion-content>
+                </app-selection-menu>
+            `;
+
+            assert.strictEqual(peEnv.__MSE_MOB_PE__.isSelectionMenusPage(), true);
+            assertDeepEqual(
+                peEnv.__MSE_MOB_PE__.parsePeCampaignPathParams(peEnv.window.location.href),
+                {
+                    campaignId: '11111111-2222-3333-4444-555555555555',
+                    bookingStudentId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+                }
+            );
+            peEnv.__MSE_MOB_PE__.enhanceSmartPickerBanner();
+            const banner = peEnv.document.getElementById('mse-smart-picker-banner');
+            assert.ok(banner, 'Баннер умного подбора должен монтироваться на /learning-path-selection-mobile/menus/');
+            assert.strictEqual(banner.classList.contains('is-mobile-ionic'), true);
+            assert.strictEqual(banner.previousElementSibling.tagName, 'APP-SELECTION-MENU-INFO-CARD');
         });
     });
 
