@@ -21,6 +21,10 @@ window.MSE_PE = (function () {
     const SCROLLBAR_MIN_THUMB_PX = 28;
     const SCROLLBAR_INIT_DELAY_MS = 50;
     const FRIEND_FOCUS_DELAY_MS = 50;
+    const PE_MOBILE_BREAKPOINT_PX = 640;
+    const PE_MOBILE_TWO_COL_THRESHOLD = 5;
+    const DAY_KEY_TO_NAME = { '2': 'ПН', '3': 'ВТ', '4': 'СР', '5': 'ЧТ', '6': 'ПТ', '7': 'СБ' };
+    const DAY_NAME_TO_KEY = { 'ПН': '2', 'ВТ': '3', 'СР': '4', 'ЧТ': '5', 'ПТ': '6', 'СБ': '7' };
 
     let courses = [];
     let sportsSet = new Set();
@@ -404,6 +408,15 @@ window.MSE_PE = (function () {
         return null;
     }
 
+    function getEffectiveConflict(day, slotIdx) {
+        const raw = getConflict(day, slotIdx);
+        if (!raw) return null;
+        const user = isFilterActive('pe-considerSchedule') ? raw.user : null;
+        const friend = (friendSchedule && isFilterActive('pe-considerFriend')) ? raw.friend : null;
+        if (!user && !friend) return null;
+        return { user, friend };
+    }
+
     function resolveCampus(rawLoc) {
         const locLower = rawLoc.toLowerCase();
         for (const [campusName, info] of Object.entries(campusInfo)) {
@@ -644,8 +657,19 @@ window.MSE_PE = (function () {
         const isActive = Boolean(friendShortName);
         toggleBtn.classList.toggle('is-active', isActive);
         toggleBtn.title = isActive
-            ? `Сравнить пары с: ${friendShortName} (нажмите для изменения/сброса)`
-            : 'Сравнить пары с другом (поиск по ФИО)';
+            ? `Учитывается друг: ${friendShortName} (нажмите для изменения/сброса)`
+            : 'Учитывать расписание друга (поиск по ФИО)';
+    }
+
+    function syncFriendOverlayControls(friendShortName) {
+        const overlay = document.getElementById('mse-pe-overlay');
+        if (overlay) {
+            overlay.classList.toggle('has-active-friend', Boolean(friendShortName));
+        }
+        const friendFilterText = document.querySelector('#pe-considerFriend .pe-pill-text');
+        if (friendFilterText) {
+            friendFilterText.textContent = friendShortName ? `Учитывать друга (${friendShortName})` : 'Учитывать друга';
+        }
     }
 
     function setFriendSearchUiState({ wrapper, input, btn }, isLoading, shortName = null) {
@@ -699,11 +723,15 @@ window.MSE_PE = (function () {
                 ? await sharedUtils.fetchBlockedScheduleSlots({
                     token,
                     personId: person.id,
-                    fetchFn: (typeof window !== 'undefined' && window.fetch) ? window.fetch.bind(window) : fetch
+                    fetchFn: (typeof window !== 'undefined' && typeof window.fetch === 'function')
+                        ? window.fetch.bind(window)
+                        : (typeof fetch === 'function' ? fetch : undefined)
                 })
                 : {};
 
             setFriendSearchUiState({ wrapper, input, btn }, false, friendNameForUI);
+            setFilterActive('pe-considerFriend', true);
+            syncFriendOverlayControls(friendNameForUI);
             setFriendToggleButtonState(friendNameForUI);
             renderGrid();
         } catch (err) {
@@ -728,6 +756,8 @@ window.MSE_PE = (function () {
 
         friendSchedule = null;
         friendNameForUI = null;
+        setFilterActive('pe-considerFriend', false);
+        syncFriendOverlayControls(null);
         renderGrid();
     };
 
@@ -839,18 +869,264 @@ window.MSE_PE = (function () {
         return card;
     }
 
-    function renderGrid() {
-        const tbody = document.getElementById('pe-tableBody');
-        if (!tbody) return; tbody.innerHTML = '';
+    const isMobilePeViewport = () => (typeof window !== 'undefined' && typeof window.innerWidth === 'number')
+        ? window.innerWidth <= PE_MOBILE_BREAKPOINT_PX
+        : false;
+
+    function getPeFilteredCourses() {
         const onlyAvail = isFilterActive('pe-onlyAvailable');
         const onlyMine = isFilterActive('pe-onlyMySections');
-        const considerSchedule = isFilterActive('pe-considerSchedule');
-
-        let filtered = courses.filter(c => {
-            if (!selectedSports.has(c.sport)) return false; if (!selectedCampuses.has(c.campus)) return false;
-            if (onlyAvail && c.avail <= 0) return false; if (onlyMine && !c.enrolled) return false;
+        return courses.filter(c => {
+            if (!selectedSports.has(c.sport) || !selectedCampuses.has(c.campus)) return false;
+            if (onlyAvail && c.avail <= 0) return false;
+            if (onlyMine && !c.enrolled) return false;
             return true;
         });
+    }
+
+    function countActivePeFilterOverrides() {
+        let overrides = 0;
+        if (sportsSet.size > 0 && selectedSports.size < sportsSet.size) overrides += 1;
+        if (campusesSet.size > 0 && selectedCampuses.size < campusesSet.size) overrides += 1;
+        if (!isFilterActive('pe-considerSchedule')) overrides += 1;
+        if (!isFilterActive('pe-onlyAvailable')) overrides += 1;
+        if (isFilterActive('pe-onlyMySections')) overrides += 1;
+        if (friendNameForUI && !isFilterActive('pe-considerFriend')) overrides += 1;
+        return overrides;
+    }
+
+    function updatePeMobileDayIndicators(overlay) {
+        if (!overlay) return;
+        const enrolledDays = new Set(courses.filter(c => c.enrolled).map(c => c.day));
+        overlay.querySelectorAll('.pe-day-tab').forEach(tab => {
+            const dayName = DAY_KEY_TO_NAME[tab.dataset.day];
+            tab.classList.toggle('has-enrolled', Boolean(dayName && enrolledDays.has(dayName)));
+        });
+    }
+
+    function updatePeMobileFilterSplit(overrides, hasFilterOrSlotChanges) {
+        const badgeEl = document.getElementById('pe-mobileFiltersBadge');
+        if (badgeEl) {
+            badgeEl.textContent = String(overrides);
+            badgeEl.style.display = overrides > 0 ? 'inline-flex' : 'none';
+        }
+        const filtersWrap = document.getElementById('pe-mobileFiltersWrap');
+        const filtersClearBtn = document.getElementById('pe-mobileFiltersClearBtn');
+        if (filtersWrap) filtersWrap.classList.toggle('has-changes', hasFilterOrSlotChanges);
+        if (filtersClearBtn) filtersClearBtn.style.display = hasFilterOrSlotChanges ? 'inline-flex' : 'none';
+    }
+
+    function updatePeMobileFriendButton(hasFriend, isFriendApplied) {
+        const friendWrap = document.getElementById('pe-mobileFriendWrap');
+        const friendClearBtn = document.getElementById('pe-mobileFriendClearBtn');
+        const friendLabelEl = document.getElementById('pe-mobileFriendLabel');
+        if (friendWrap) {
+            friendWrap.classList.toggle('is-active', isFriendApplied);
+            friendWrap.classList.toggle('is-paused', hasFriend && !isFriendApplied);
+        }
+        if (friendClearBtn) friendClearBtn.style.display = hasFriend ? 'inline-flex' : 'none';
+        if (friendLabelEl) {
+            friendLabelEl.textContent = hasFriend
+                ? `Друг: ${friendNameForUI}${isFriendApplied ? '' : ' (выкл)'}`
+                : 'Учитывать друга';
+        }
+    }
+
+    function updatePeMobileHeaderSummary(overlay) {
+        if (!overlay) return;
+        const overrides = countActivePeFilterOverrides();
+        const hasFilterOrSlotChanges = overrides > 0 || collapsedRows.size > 0;
+        const hasFriend = Boolean(friendNameForUI);
+        const isFriendApplied = hasFriend && isFilterActive('pe-considerFriend');
+
+        overlay.classList.toggle('has-any-changes', hasFilterOrSlotChanges || hasFriend);
+        updatePeMobileFilterSplit(overrides, hasFilterOrSlotChanges);
+        updatePeMobileFriendButton(hasFriend, isFriendApplied);
+        updatePeMobileDayIndicators(overlay);
+    }
+
+    function resolveDefaultMobileDayKey(filteredCourses) {
+        const pool = filteredCourses.length > 0 ? filteredCourses : courses;
+        for (const day of days) {
+            if (pool.some(item => item.day === day)) {
+                return DAY_NAME_TO_KEY[day] || '2';
+            }
+        }
+        return 'all';
+    }
+
+    function groupSlotSports(filteredCourses, day, slotIdx) {
+        const slotItems = filteredCourses.filter(item => item.day === day && item.slotIdx === slotIdx);
+        const clusters = {};
+        slotItems.forEach(item => {
+            if (!clusters[item.sport]) clusters[item.sport] = [];
+            clusters[item.sport].push(item);
+        });
+        return clusters;
+    }
+
+    function formatSportsCount(count) {
+        const abs = Math.abs(count) % 100;
+        const rem = abs % 10;
+        if (abs > 10 && abs < 20) return `${count} видов спорта`;
+        if (rem === 1) return `${count} вид спорта`;
+        if (rem > 1 && rem < 5) return `${count} вида спорта`;
+        return `${count} видов спорта`;
+    }
+
+    function formatAgendaCardMeta(group) {
+        const locs = [...new Set(group.map(i => i.campus))].join(', ');
+        const profs = [...new Set(group.map(i => i.prof).filter(p => p && p !== 'Не указан'))];
+        let profSummary = '';
+        if (profs.length === 1) profSummary = profs[0];
+        else if (profs.length > 1) profSummary = `${profs[0]} +${profs.length - 1}`;
+        const parts = [locs, profSummary, formatSectionsCount(group.length)].filter(Boolean);
+        return parts.join(' · ');
+    }
+
+    function createMobileSlotCardElement(sportName, group, day, time, slotIdx, isCompactTwoCol) {
+        const totalAvail = group.reduce((sum, i) => sum + i.avail, 0);
+        const totalSeats = group.reduce((sum, i) => sum + i.total, 0);
+        const isEnrolled = group.some(i => i.enrolled);
+        const slotsClass = getSlotsStatusClass(totalAvail);
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        const classNames = ['pe-ag-card'];
+        if (isCompactTwoCol) classNames.push('is-compact');
+        if (totalAvail <= 0) classNames.push('is-full');
+        if (isEnrolled) classNames.push('is-enrolled');
+        card.className = classNames.join(' ');
+
+        const enrolledBadge = isEnrolled
+            ? `<span class="enrolled-dot-badge">${getSvgIcon('check', { size: 11, strokeWidth: 2.5 })}</span>`
+            : '';
+        const slotsHtml = `<span class="sc-slots ${slotsClass}">${totalAvail}<span class="sc-slots-total">/${totalSeats}</span></span>`;
+
+        if (isCompactTwoCol) {
+            const locs = [...new Set(group.map(i => i.campus))].join(', ');
+            card.innerHTML = `
+                <div class="pe-ag-card-top is-compact-top">
+                    <span class="pe-ag-card-title-wrap">${enrolledBadge}<span class="pe-ag-card-title">${escapeHtml(sportName)} <span class="sc-count">· ${group.length}</span></span></span>
+                </div>
+                <div class="pe-ag-card-bot">
+                    <span class="pe-ag-card-loc">${escapeHtml(locs)}</span>
+                    ${slotsHtml}
+                </div>
+            `;
+        } else {
+            card.innerHTML = `
+                <div class="pe-ag-card-top">
+                    <span class="pe-ag-card-title-wrap">${enrolledBadge}<span class="pe-ag-card-title">${escapeHtml(sportName)}</span></span>
+                    ${slotsHtml}
+                </div>
+                <div class="pe-ag-card-meta">${escapeHtml(formatAgendaCardMeta(group))}</div>
+            `;
+        }
+        card.addEventListener('click', () => openPeModal(sportName, day, time, group, slotIdx));
+        return card;
+    }
+
+    function createAgendaSlotHeadButton(slotIdx, slotLabel, statusLabel, isCollapsed) {
+        const metaText = isCollapsed ? 'Свёрнуто ▸' : statusLabel;
+        const headBtn = document.createElement('button');
+        headBtn.type = 'button';
+        headBtn.className = `pe-slot-head${isCollapsed ? ' is-collapsed' : ''}`;
+        headBtn.dataset.slotIdx = String(slotIdx);
+        headBtn.innerHTML = `
+            <span class="pe-slot-title">${escapeHtml(slotLabel)} · ${slotIdx + 1} пара</span>
+            <span class="pe-slot-head-meta">${escapeHtml(metaText)}</span>
+        `;
+        headBtn.addEventListener('click', () => {
+            if (collapsedRows.has(slotIdx)) collapsedRows.delete(slotIdx);
+            else collapsedRows.add(slotIdx);
+            renderGrid();
+        });
+        return headBtn;
+    }
+
+    function appendAgendaSlotSection(container, day, slotIdx, slotLabel, filteredCourses) {
+        const conflict = getEffectiveConflict(day, slotIdx);
+        const clusters = conflict ? {} : groupSlotSports(filteredCourses, day, slotIdx);
+        const sportNames = Object.keys(clusters).sort();
+        if (!conflict && sportNames.length === 0) return false;
+
+        const isCollapsed = collapsedRows.has(slotIdx);
+        const slotBlock = document.createElement('section');
+        slotBlock.className = 'pe-slot-block';
+
+        const statusLabel = conflict ? 'Пары ▾' : `${formatSportsCount(sportNames.length)} ▾`;
+        slotBlock.appendChild(createAgendaSlotHeadButton(slotIdx, slotLabel, statusLabel, isCollapsed));
+
+        if (!isCollapsed) {
+            const itemsWrap = document.createElement('div');
+            if (conflict) {
+                itemsWrap.className = 'pe-slot-items';
+                itemsWrap.innerHTML = renderBusySlotHtml(conflict, friendNameForUI);
+            } else {
+                const isTwoCol = sportNames.length >= PE_MOBILE_TWO_COL_THRESHOLD;
+                itemsWrap.className = isTwoCol ? 'pe-slot-items is-two-col' : 'pe-slot-items';
+                sportNames.forEach(sportName => {
+                    itemsWrap.appendChild(
+                        createMobileSlotCardElement(sportName, clusters[sportName], day, slotLabel, slotIdx, isTwoCol)
+                    );
+                });
+            }
+            slotBlock.appendChild(itemsWrap);
+        }
+
+        container.appendChild(slotBlock);
+        return true;
+    }
+
+    function renderMobileAgenda(overlay, filteredCourses) {
+        const agendaEl = document.getElementById('pe-mobileAgenda');
+        if (!agendaEl || !overlay) return;
+        agendaEl.innerHTML = '';
+
+        const activeDayKey = overlay.dataset.peDay || 'all';
+        const targetDays = (activeDayKey !== 'all' && DAY_KEY_TO_NAME[activeDayKey])
+            ? [DAY_KEY_TO_NAME[activeDayKey]]
+            : days;
+        let renderedCount = 0;
+
+        targetDays.forEach(day => {
+            const dayGroup = document.createElement('div');
+            dayGroup.className = 'pe-ag-day-group';
+            if (activeDayKey === 'all') {
+                const heading = document.createElement('div');
+                heading.className = 'pe-ag-day-title';
+                heading.textContent = dayFullNames[day] || day;
+                dayGroup.appendChild(heading);
+            }
+
+            let dayHasSlots = false;
+            PE_TIME_SLOTS.forEach((slotConfig, slotIdx) => {
+                if (appendAgendaSlotSection(dayGroup, day, slotIdx, slotConfig.label, filteredCourses)) {
+                    dayHasSlots = true;
+                    renderedCount += 1;
+                }
+            });
+
+            if (dayHasSlots) agendaEl.appendChild(dayGroup);
+        });
+
+        if (renderedCount === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'pe-ag-empty';
+            empty.innerHTML = `
+                <div>По выбранным фильтрам секций не найдено</div>
+                <button type="button" class="pe-ag-empty-btn" data-action="reset-filters-mobile">Сбросить фильтры</button>
+            `;
+            agendaEl.appendChild(empty);
+        }
+        updateBusyCardsExpandability();
+    }
+
+    function renderDesktopTable(filteredCourses) {
+        const tbody = document.getElementById('pe-tableBody');
+        if (!tbody) return;
+        tbody.innerHTML = '';
 
         PE_TIME_SLOTS.forEach((slotConfig, slotIdx) => {
             const time = slotConfig.label;
@@ -879,8 +1155,8 @@ window.MSE_PE = (function () {
                     return;
                 }
 
-                const conflict = getConflict(day, slotIdx);
-                if (considerSchedule && conflict) {
+                const conflict = getEffectiveConflict(day, slotIdx);
+                if (conflict) {
                     td.innerHTML = renderBusySlotHtml(conflict, friendNameForUI);
                     tr.appendChild(td);
                     return;
@@ -892,13 +1168,7 @@ window.MSE_PE = (function () {
                 const cellWrapper = document.createElement('div');
                 cellWrapper.className = 'card-group day-cell';
 
-                const slotItems = filtered.filter(courseItem => courseItem.day === day && courseItem.slotIdx === slotIdx);
-                const clusters = {};
-                slotItems.forEach(courseItem => {
-                    if (!clusters[courseItem.sport]) clusters[courseItem.sport] = [];
-                    clusters[courseItem.sport].push(courseItem);
-                });
-
+                const clusters = groupSlotSports(filteredCourses, day, slotIdx);
                 Object.keys(clusters).sort().forEach(sportName => {
                     const card = createSportCardElement(sportName, clusters[sportName], day, time, slotIdx);
                     cellWrapper.appendChild(card);
@@ -911,15 +1181,21 @@ window.MSE_PE = (function () {
             tbody.appendChild(tr);
         });
         updateBusyCardsExpandability();
+    }
+
+    function renderGrid() {
+        const filtered = getPeFilteredCourses();
+        const overlay = document.getElementById('mse-pe-overlay');
+        updatePeMobileHeaderSummary(overlay);
+        renderDesktopTable(filtered);
+        renderMobileAgenda(overlay, filtered);
         if (typeof requestAnimationFrame !== 'undefined') {
             requestAnimationFrame(() => {
-                const overlay = document.getElementById('mse-pe-overlay');
-                if (overlay) {
-                    overlay.querySelectorAll('.mse-has-smooth-scroll').forEach(el => {
-                        if (el._mseSmoothScrollbar) el._mseSmoothScrollbar.update();
-                    });
-                    if (overlay._mseSmoothScrollbar) overlay._mseSmoothScrollbar.update();
-                }
+                if (!overlay) return;
+                overlay.querySelectorAll('.mse-has-smooth-scroll').forEach(el => {
+                    if (el._mseSmoothScrollbar) el._mseSmoothScrollbar.update();
+                });
+                if (overlay._mseSmoothScrollbar) overlay._mseSmoothScrollbar.update();
             });
         }
     }
@@ -969,8 +1245,6 @@ window.MSE_PE = (function () {
         const overlay = document.getElementById('mse-pe-modal-overlay');
         if (overlay) {
             overlay.style.display = 'flex';
-            overlay.style.alignItems = 'center';
-            overlay.style.justifyContent = 'center';
         }
     }
 
@@ -1013,7 +1287,7 @@ window.MSE_PE = (function () {
             : '';
         const addressPart = safeAddress ? ` <span style="color:#64748b">· ${safeAddress}</span>` : '';
         return `
-            <div class="info-row">
+            <div class="info-row info-row-location">
                 <div class="info-left">
                     <span class="info-icon">${getSvgIcon('map-pin', { size: 15, strokeWidth: 2 })}</span>
                     <span><b>${safeCampus}</b>${addressPart}</span>
@@ -1433,7 +1707,7 @@ window.MSE_PE = (function () {
                 <span class="check-box">
                     ${getSvgIcon('check', { size: 11, strokeWidth: 3 })}
                 </span>
-                <span>${labelText}</span>
+                <span class="pe-pill-text">${labelText}</span>
             </button>`;
     }
 
@@ -1445,6 +1719,36 @@ window.MSE_PE = (function () {
                     <button type="button" class="modal-close-btn" id="mse-pe-close" title="Закрыть страницу">
                         ${getSvgIcon('x', { size: 16, strokeWidth: 2 })}
                     </button>
+                    <div class="pe-mobile-days" id="pe-mobileDays" role="tablist" aria-label="День недели">
+                        <button type="button" class="pe-day-tab is-active" data-day="all"><span class="pe-day-label-desktop">Вся неделя</span><span class="pe-day-label-mobile">Все</span></button>
+                        <button type="button" class="pe-day-tab" data-day="2"><span>ПН</span><span class="pe-day-dot" aria-hidden="true"></span></button>
+                        <button type="button" class="pe-day-tab" data-day="3"><span>ВТ</span><span class="pe-day-dot" aria-hidden="true"></span></button>
+                        <button type="button" class="pe-day-tab" data-day="4"><span>СР</span><span class="pe-day-dot" aria-hidden="true"></span></button>
+                        <button type="button" class="pe-day-tab" data-day="5"><span>ЧТ</span><span class="pe-day-dot" aria-hidden="true"></span></button>
+                        <button type="button" class="pe-day-tab" data-day="6"><span>ПТ</span><span class="pe-day-dot" aria-hidden="true"></span></button>
+                        <button type="button" class="pe-day-tab" data-day="7"><span>СБ</span><span class="pe-day-dot" aria-hidden="true"></span></button>
+                    </div>
+                    <div class="pe-mobile-toolbar">
+                        <div class="pe-mob-split" id="pe-mobileFiltersWrap">
+                            <button type="button" class="pe-mob-split-main pe-mob-filter-btn" id="pe-mobileFiltersToggleBtn" aria-expanded="false">
+                                <span>Фильтры</span>
+                                <span class="pe-mob-badge" id="pe-mobileFiltersBadge" style="display: none;">0</span>
+                                ${getSvgIcon('chevron-down', { size: 14, strokeWidth: 2.2, className: 'pe-mob-chevron' })}
+                            </button>
+                            <button type="button" class="pe-mob-split-clear" id="pe-mobileFiltersClearBtn" style="display: none;" title="Сбросить фильтры">
+                                ${getSvgIcon('x', { size: 13, strokeWidth: 2.4 })}
+                            </button>
+                        </div>
+                        <div class="pe-mob-split pe-mob-friend-wrap" id="pe-mobileFriendWrap">
+                            <button type="button" class="pe-mob-split-main pe-mob-friend-btn" id="pe-mobileFriendShortcutBtn">
+                                ${getSvgIcon('users', { size: 14, strokeWidth: 2 })}
+                                <span id="pe-mobileFriendLabel">Учитывать друга</span>
+                            </button>
+                            <button type="button" class="pe-mob-split-clear" id="pe-mobileFriendClearBtn" style="display: none;" title="Убрать друга">
+                                ${getSvgIcon('x', { size: 13, strokeWidth: 2.4 })}
+                            </button>
+                        </div>
+                    </div>
                     <div class="filters-group">
                         ${buildPeMultiselectHtml('pe-sportMultiSelect', 'pe-sportLabel', 'Все виды спорта', 'pe-sportOptionsList', 'sport')}
                         ${buildPeMultiselectHtml('pe-campusMultiSelect', 'pe-campusLabel', 'Все корпуса', 'pe-campusOptionsList', 'campus')}
@@ -1452,39 +1756,34 @@ window.MSE_PE = (function () {
                         ${buildPeFilterPillHtml('pe-considerSchedule', 'Учитывать пары', true)}
                         ${buildPeFilterPillHtml('pe-onlyAvailable', 'Только где есть места', true)}
                         ${buildPeFilterPillHtml('pe-onlyMySections', 'Мои записи', false)}
+                        ${buildPeFilterPillHtml('pe-considerFriend', 'Учитывать друга', false)}
                         <div class="toolbar-divider"></div>
                         <div class="pe-friend-container" id="pe-friendContainer">
-                            <button type="button" class="pe-friend-toggle-btn" id="pe-friendToggleBtn" title="Сравнить пары с другом (поиск по ФИО)">
+                            <button type="button" class="pe-friend-toggle-btn" id="pe-friendToggleBtn" title="Учитывать расписание друга (поиск по ФИО)">
                                 ${getSvgIcon('search', { size: 15, strokeWidth: 2 })}
                             </button>
                             <div class="pe-friend-popover" id="pe-friendPopover">
+                                <div class="pe-friend-popover-title">Учёт расписания друга</div>
                                 <div id="pe-friendWrapper" class="pe-friend-wrapper">
-                                    <input type="text" id="pe-friendInput" placeholder="Сравнить пары с (ФИО)...">
+                                    <input type="text" id="pe-friendInput" placeholder="Учитывать пары друга (ФИО)...">
                                     <button type="button" id="pe-friendBtn">Поиск</button>
                                 </div>
                                 <div id="pe-friendDropdown" class="pe-friend-dropdown" style="display: none;"></div>
                             </div>
                         </div>
-                        <button type="button" class="reset-btn" id="pe-reset-filters-btn" title="Сбросить все фильтры">
+                        <button type="button" class="reset-btn" id="pe-reset-filters-btn" title="Сбросить все настройки">
                             ${getSvgIcon('rotate-ccw', { size: 14, strokeWidth: 2 })}
-                            <span>Сбросить</span>
+                            <span class="pe-reset-desktop-label">Сбросить</span>
+                            <span class="pe-reset-mobile-label">Сбросить все настройки</span>
                         </button>
                     </div>
                 </div>
-                <div class="pe-mobile-days" id="pe-mobileDays" role="tablist" aria-label="День недели">
-                    <button type="button" class="pe-day-tab is-active" data-day="all">Вся неделя</button>
-                    <button type="button" class="pe-day-tab" data-day="2">ПН</button>
-                    <button type="button" class="pe-day-tab" data-day="3">ВТ</button>
-                    <button type="button" class="pe-day-tab" data-day="4">СР</button>
-                    <button type="button" class="pe-day-tab" data-day="5">ЧТ</button>
-                    <button type="button" class="pe-day-tab" data-day="6">ПТ</button>
-                    <button type="button" class="pe-day-tab" data-day="7">СБ</button>
-                </div>
+                <div class="pe-mobile-agenda" id="pe-mobileAgenda"></div>
                 <div class="pe-table-scroll">
                     <table><thead><tr><th>Пара</th><th>ПН</th><th>ВТ</th><th>СР</th><th>ЧТ</th><th>ПТ</th><th>СБ</th></tr></thead><tbody id="pe-tableBody"></tbody></table>
                 </div>
             </div>
-            <div id="mse-pe-modal-overlay"><div id="mse-pe-modal"><div id="mse-pe-modal-header" class="m-header"><div><div id="mse-pe-mTitle">Спорт</div><div id="mse-pe-mSubtitle"></div></div><button id="mse-pe-modal-close-btn" class="sec-modal-close-btn" aria-label="Закрыть">${getSvgIcon('x', { size: 16, strokeWidth: 2 })}</button></div><div id="mse-pe-modal-body"></div></div></div>`;
+            <div id="mse-pe-modal-overlay"><div id="mse-pe-modal"><div class="pe-sheet-handle" aria-hidden="true"></div><div id="mse-pe-modal-header" class="m-header"><div><div id="mse-pe-mTitle">Спорт</div><div id="mse-pe-mSubtitle"></div></div><button id="mse-pe-modal-close-btn" class="sec-modal-close-btn" aria-label="Закрыть">${getSvgIcon('x', { size: 16, strokeWidth: 2 })}</button></div><div id="mse-pe-modal-body"></div></div></div>`;
     }
 
     function renderPeFriendsDropdown(friendDropdown) {
@@ -1514,12 +1813,17 @@ window.MSE_PE = (function () {
     }
 
     function togglePeFriendPopover(forceOpen) {
+        const overlay = document.getElementById('mse-pe-overlay');
         const friendContainer = document.getElementById('pe-friendContainer');
         if (!friendContainer) return;
         const shouldOpen = typeof forceOpen === 'boolean'
             ? forceOpen
             : !friendContainer.classList.contains('is-popover-open');
         friendContainer.classList.toggle('is-popover-open', shouldOpen);
+        if (overlay) {
+            overlay.classList.toggle('is-mobile-friend-open', shouldOpen);
+            if (shouldOpen) setPeMobileFiltersOpen(overlay, false);
+        }
         if (!shouldOpen) return;
 
         renderPeFriendsDropdown(document.getElementById('pe-friendDropdown'));
@@ -1576,13 +1880,72 @@ window.MSE_PE = (function () {
         });
     }
 
-    function setPeActiveDay(overlay, dayKey) {
+    function setPeActiveDay(overlay, dayKey, shouldRenderAgenda = true) {
         if (!overlay) return;
         const normalizedDay = dayKey || 'all';
         overlay.dataset.peDay = normalizedDay;
         overlay.querySelectorAll('.pe-day-tab').forEach(btn => {
             btn.classList.toggle('is-active', btn.dataset.day === normalizedDay);
         });
+        if (shouldRenderAgenda) {
+            renderMobileAgenda(overlay, getPeFilteredCourses());
+        }
+    }
+
+    function setPeMobileFiltersOpen(overlay, isOpen) {
+        if (!overlay) return;
+        overlay.classList.toggle('is-mobile-filters-open', Boolean(isOpen));
+        const toggleBtn = document.getElementById('pe-mobileFiltersToggleBtn');
+        if (toggleBtn) toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+    }
+
+    function resetPeFiltersOnly(overlay) {
+        selectAllOptions('sport', true);
+        selectAllOptions('campus', true);
+        applyDefaultFiltersState();
+        if (friendSchedule) {
+            setFilterActive('pe-considerFriend', true);
+        }
+        collapsedRows.clear();
+        setPeMobileFiltersOpen(overlay, false);
+        renderGrid();
+    }
+
+    function handlePeOverlayDelegatedClick(overlay, friendContainer, event) {
+        if (friendContainer?.classList.contains('is-popover-open') &&
+            !friendContainer.contains(event.target) &&
+            !event.target.closest('#pe-mobileFriendShortcutBtn')) {
+            togglePeFriendPopover(false);
+        }
+        if (overlay.classList.contains('is-mobile-filters-open') &&
+            !event.target.closest('.filters-group') &&
+            !event.target.closest('#pe-mobileFiltersToggleBtn')) {
+            setPeMobileFiltersOpen(overlay, false);
+        }
+        const dayTab = event.target.closest('.pe-day-tab');
+        if (dayTab) {
+            setPeActiveDay(overlay, dayTab.dataset.day);
+            return;
+        }
+        if (event.target.closest('[data-action="reset-filters-mobile"]')) {
+            MSE_PE.resetFilters();
+            return;
+        }
+        const busyCard = event.target.closest('.busy-card.is-expandable');
+        if (busyCard) {
+            busyCard.classList.toggle('expanded');
+            return;
+        }
+        const toggleBtn = event.target.closest('[data-action="toggle-multiselect"]');
+        if (toggleBtn) {
+            togglePeMultiSelect(toggleBtn.dataset.target);
+            return;
+        }
+        const selectAllBtn = event.target.closest('[data-action="select-all"]');
+        if (selectAllBtn) {
+            const { type, val } = selectAllBtn.dataset;
+            selectAllOptions(type, val === 'true');
+        }
     }
 
     function bindPeOverlayControls(overlay) {
@@ -1592,7 +1955,26 @@ window.MSE_PE = (function () {
         document.getElementById('pe-reset-filters-btn').addEventListener('click', () => {
             MSE_PE.resetFilters();
         });
-        ['pe-considerSchedule', 'pe-onlyAvailable', 'pe-onlyMySections'].forEach(id => {
+        document.getElementById('pe-mobileFiltersClearBtn')?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            resetPeFiltersOnly(overlay);
+        });
+        document.getElementById('pe-mobileFriendClearBtn')?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            togglePeFriendPopover(false);
+            window.MSE_PE_clearFriend();
+        });
+        document.getElementById('pe-mobileFiltersToggleBtn')?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            const nextOpen = !overlay.classList.contains('is-mobile-filters-open');
+            if (nextOpen) togglePeFriendPopover(false);
+            setPeMobileFiltersOpen(overlay, nextOpen);
+        });
+        document.getElementById('pe-mobileFriendShortcutBtn')?.addEventListener('click', (event) => {
+            event.stopPropagation();
+            togglePeFriendPopover();
+        });
+        ['pe-considerSchedule', 'pe-onlyAvailable', 'pe-onlyMySections', 'pe-considerFriend'].forEach(id => {
             const btn = document.getElementById(id);
             if (!btn) return;
             btn.addEventListener('click', () => {
@@ -1604,31 +1986,7 @@ window.MSE_PE = (function () {
         bindPeFriendSearchControls();
 
         const friendContainer = document.getElementById('pe-friendContainer');
-        overlay.addEventListener('click', (event) => {
-            if (friendContainer?.classList.contains('is-popover-open') && !friendContainer.contains(event.target)) {
-                togglePeFriendPopover(false);
-            }
-            const dayTab = event.target.closest('.pe-day-tab');
-            if (dayTab) {
-                setPeActiveDay(overlay, dayTab.dataset.day);
-                return;
-            }
-            const busyCard = event.target.closest('.busy-card.is-expandable');
-            if (busyCard) {
-                busyCard.classList.toggle('expanded');
-                return;
-            }
-            const toggleBtn = event.target.closest('[data-action="toggle-multiselect"]');
-            if (toggleBtn) {
-                togglePeMultiSelect(toggleBtn.dataset.target);
-                return;
-            }
-            const selectAllBtn = event.target.closest('[data-action="select-all"]');
-            if (selectAllBtn) {
-                const { type, val } = selectAllBtn.dataset;
-                selectAllOptions(type, val === 'true');
-            }
-        });
+        overlay.addEventListener('click', (event) => handlePeOverlayDelegatedClick(overlay, friendContainer, event));
 
         const modalOverlay = document.getElementById('mse-pe-modal-overlay');
         modalOverlay?.addEventListener('click', (event) => {
@@ -1688,7 +2046,9 @@ window.MSE_PE = (function () {
             initMultiSelects();
 
             const overlay = document.getElementById('mse-pe-overlay');
-            setPeActiveDay(overlay, 'all');
+            setPeMobileFiltersOpen(overlay, false);
+            const initialDay = isMobilePeViewport() ? resolveDefaultMobileDayKey(getPeFilteredCourses()) : 'all';
+            setPeActiveDay(overlay, initialDay, false);
             overlay.style.display = 'block';
             attachSmoothScrollbar(overlay);
             const modalBody = document.getElementById('mse-pe-modal-body');
@@ -1701,7 +2061,10 @@ window.MSE_PE = (function () {
             selectAllOptions('sport', true);
             selectAllOptions('campus', true);
             applyDefaultFiltersState();
-            setPeActiveDay(document.getElementById('mse-pe-overlay'), 'all');
+            const overlay = document.getElementById('mse-pe-overlay');
+            setPeMobileFiltersOpen(overlay, false);
+            const defaultDay = isMobilePeViewport() ? resolveDefaultMobileDayKey(getPeFilteredCourses()) : 'all';
+            setPeActiveDay(overlay, defaultDay, false);
             collapsedRows.clear();
             window.MSE_PE_clearFriend();
             togglePeFriendPopover(false);
