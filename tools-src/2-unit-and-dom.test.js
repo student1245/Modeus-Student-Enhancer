@@ -3227,7 +3227,7 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
             assert.strictEqual(totalTd.textContent, '18.5');
         });
 
-        test('pe-module.js: мобильная полоса выбора дня недели и обёртка горизонтального скролла', () => {
+        test('pe-module.js: мобильная полоса дней, дашборд Варианта 2, свёртывание слотов, 2 столбца и учёт расписания друга', async () => {
             const env = createMockEnvironment('https://utmn.modeus.org/');
             env.window.MSE_SHARED = null;
             executeScriptWithHook('src/pe-module.js', '', env);
@@ -3240,7 +3240,7 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
 
             assert.ok(tabsBar, '#pe-mobileDays должен присутствовать');
             assert.ok(scrollWrap, 'Таблица должна быть обёрнута в .pe-table-scroll');
-            assert.strictEqual(dayTabs.length, 7, 'Должны быть кнопка Вся неделя и 6 дней ПН..СБ');
+            assert.strictEqual(dayTabs.length, 7, 'Должны быть кнопка Все/Вся неделя и 6 дней ПН..СБ');
             assert.strictEqual(overlay.dataset.peDay, 'all');
 
             const wedTab = Array.from(dayTabs).find(b => b.dataset.day === '4');
@@ -3251,6 +3251,130 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
 
             env.window.MSE_PE.resetFilters();
             assert.strictEqual(overlay.dataset.peDay, 'all', 'resetFilters должен возвращать показ всей недели');
+
+            // Мобильный режим (<= 640px): Вариант 2 — сланцевые слоты, сворачивание пар, 2 колонки при >= 5 секциях и учёт друга
+            env.window.innerWidth = 390;
+            const mobileModules = [{
+                moduleElementId: 'mod-mob-1',
+                selectedTeamIds: ['t-tue-2'],
+                cycles: [{
+                    teams: [
+                        { id: 't-tue-1', name: 'ФК: Баскетбол (2) ВТ 10:15 Аграрный уник', teachers: ['Смирнов А. А.'], available: 5, limit: 20 },
+                        { id: 't-tue-2', name: 'ФК: Волейбол (1) ВТ 12:00 Олимпия', teachers: ['Петров Б. Б.'], available: 3, limit: 15 },
+                        { id: 't-tue-many-1', name: 'ФК: Бокс (1) ВТ 14:00 Олимпия', teachers: ['Есиков Ю. Н.'], available: 4, limit: 20 },
+                        { id: 't-tue-many-2', name: 'ФК: Плавание (1) ВТ 14:00 Олимпия', teachers: ['Попов И. В.'], available: 6, limit: 20 },
+                        { id: 't-tue-many-3', name: 'ФК: Фитнес (1) ВТ 14:00 Биофак', teachers: ['Иванова Е. А.'], available: 8, limit: 20 },
+                        { id: 't-tue-many-4', name: 'ФК: Гимнастика (1) ВТ 14:00 Биофак', teachers: ['Сидорова О. В.'], available: 9, limit: 20 },
+                        { id: 't-tue-many-5', name: 'ФК: Аэробика (1) ВТ 14:00 СОК', teachers: ['Морозова А. С.'], available: 11, limit: 20 },
+                        { id: 't-thu-1', name: 'ФК: Плавание (1) ЧТ 12:00 Олимпия', teachers: ['Петров Б. Б.'], available: 3, limit: 15 }
+                    ]
+                }]
+            }];
+            env.window.MSE_PE.openModal(mobileModules, {
+                'ВТ': { '08:30': ['Математика'] }
+            }, 'camp-mobile', 'stud-mobile', new Map());
+
+            assert.strictEqual(overlay.dataset.peDay, '3', 'На телефоне по умолчанию выбирается первый непустой день (ВТ -> 3)');
+            assert.strictEqual(overlay.classList.contains('is-mobile-filters-open'), false, 'На телефоне поповер фильтров изначально закрыт');
+
+            const tueTab = Array.from(overlay.querySelectorAll('.pe-day-tab')).find(b => b.dataset.day === '3');
+            assert.strictEqual(tueTab.classList.contains('has-enrolled'), true, 'У дня с записью должна гореть зелёная метка');
+
+            const slotBlocks = overlay.querySelectorAll('#pe-mobileAgenda .pe-slot-block');
+            assert.strictEqual(slotBlocks.length, 4, 'Во вторник 4 слота: 8:30 (пара), 10:15 (1 вид), 12:00 (1 вид), 14:00 (5 видов)');
+
+            // Проверка переключения в 2 столбца только для перегруженного слота (>= 5 видов)
+            const slotItemsList = overlay.querySelectorAll('#pe-mobileAgenda .pe-slot-items');
+            assert.strictEqual(slotItemsList[1].classList.contains('is-two-col'), false, 'Слот с 1 видом спорта остаётся в 1 столбец');
+            assert.strictEqual(slotItemsList[3].classList.contains('is-two-col'), true, 'Слот с 5 видами спорта перестраивается в 2 столбца');
+            assert.strictEqual(slotItemsList[3].querySelectorAll('.pe-ag-card.is-compact').length, 5);
+
+            // Сворачивание и разворачивание слота времени
+            const firstSlotHead = slotBlocks[1].querySelector('.pe-slot-head');
+            firstSlotHead.click();
+            const collapsedHeads = overlay.querySelectorAll('#pe-mobileAgenda .pe-slot-head.is-collapsed');
+            assert.strictEqual(collapsedHeads.length, 1, 'Слот 10:15 должен свернуться по клику на шапку');
+            assert.ok(collapsedHeads[0].textContent.includes('Свёрнуто'));
+            collapsedHeads[0].click();
+            assert.strictEqual(overlay.querySelectorAll('#pe-mobileAgenda .pe-slot-head.is-collapsed').length, 0, 'Повторный клик разворачивает слот');
+
+            // Независимый учёт расписания друга («Учитывать друга») в свежем окружении с MSE_SHARED
+            const envFriend = createMockEnvironment('https://utmn.modeus.org/');
+            envFriend.window.innerWidth = 390;
+            envFriend.window.fetch = async () => ({ ok: true });
+            envFriend.window.MSE_SHARED = {
+                fetchBlockedScheduleSlots: async () => ({ 'ВТ': { '10:15': ['Английский язык'] } }),
+                readFriendsList: () => [{ id: 'fr-1', fullName: 'Смирнов Максим Игоревич' }]
+            };
+            executeScriptWithHook('src/pe-module.js', '', envFriend);
+            envFriend.window.MSE_PE.openModal(mobileModules, { 'ВТ': { '08:30': ['Математика'] } }, 'camp-mobile', 'stud-mobile', new Map());
+
+            const fOverlay = envFriend.document.getElementById('mse-pe-overlay');
+            const friendWrap = envFriend.document.getElementById('pe-mobileFriendWrap');
+            const friendShortcutBtn = envFriend.document.getElementById('pe-mobileFriendShortcutBtn');
+            const friendClearBtn = envFriend.document.getElementById('pe-mobileFriendClearBtn');
+            const filtersWrap = envFriend.document.getElementById('pe-mobileFiltersWrap');
+            const filtersClearBtn = envFriend.document.getElementById('pe-mobileFiltersClearBtn');
+            assert.strictEqual(filtersClearBtn.style.display, 'none', 'Крестик сброса фильтров скрыт при настройках по умолчанию');
+            assert.strictEqual(friendClearBtn.style.display, 'none', 'Крестик сброса друга скрыт без друга');
+            assert.ok(friendShortcutBtn.textContent.includes('Учитывать друга'));
+            friendShortcutBtn.click();
+            assert.strictEqual(fOverlay.classList.contains('is-mobile-friend-open'), true, 'Клик открывает поповер учёта расписания друга');
+            const friendItem = fOverlay.querySelector('#pe-friendDropdown .pe-friend-item');
+            assert.ok(friendItem);
+            friendItem.click();
+            await new Promise(r => setTimeout(r, 0));
+
+            assert.strictEqual(fOverlay.classList.contains('has-active-friend'), true);
+            assert.strictEqual(fOverlay.classList.contains('has-any-changes'), true);
+            assert.strictEqual(friendWrap.classList.contains('is-active'), true);
+            assert.strictEqual(friendClearBtn.style.display, 'inline-flex', 'У активного друга появляется крестик | x');
+            assert.ok(friendShortcutBtn.textContent.includes('Смирнов М.'));
+            assert.ok(fOverlay.querySelector('#pe-mobileAgenda').textContent.includes('У друга (Смирнов М.)'), 'Занятый слот друга должен блокироваться');
+
+            // Снятие «Учитывать пары» (свои) оставляет учёт расписания друга включённым
+            const mobFiltersBtn = envFriend.document.getElementById('pe-mobileFiltersToggleBtn');
+            mobFiltersBtn.click();
+            assert.strictEqual(fOverlay.classList.contains('is-mobile-filters-open'), true);
+            envFriend.document.getElementById('pe-considerSchedule').click();
+            assert.strictEqual(filtersWrap.classList.contains('has-changes'), true);
+            assert.strictEqual(filtersClearBtn.style.display, 'inline-flex', 'При изменении фильтров появляется сплит-крестик на Фильтрах');
+            assert.ok(fOverlay.querySelector('#pe-mobileAgenda').textContent.includes('У друга (Смирнов М.)'), 'Отключение своих пар не должно отключать пары друга');
+            assert.strictEqual(fOverlay.querySelector('#pe-mobileAgenda').textContent.includes('У вас пара'), false);
+
+            // Снятие #pe-considerFriend отключает пары друга без сброса имени друга
+            envFriend.document.getElementById('pe-considerFriend').click();
+            assert.strictEqual(friendWrap.classList.contains('is-paused'), true);
+            assert.strictEqual(fOverlay.querySelector('#pe-mobileAgenda').textContent.includes('У друга (Смирнов М.)'), false);
+            assert.ok(friendShortcutBtn.textContent.includes('(выкл)'));
+
+            // Фильтр и Bottom Sheet карточки секции
+            envFriend.document.getElementById('pe-onlyAvailable').click();
+            assert.strictEqual(envFriend.document.getElementById('pe-mobileFiltersBadge').textContent, '3');
+
+            // Сплит-крестик на Фильтрах сбрасывает фильтры и возвращает учёт активного друга, не удаляя его
+            filtersClearBtn.click();
+            assert.strictEqual(filtersClearBtn.style.display, 'none');
+            assert.strictEqual(fOverlay.classList.contains('has-active-friend'), true);
+            assert.strictEqual(friendWrap.classList.contains('is-active'), true);
+            assert.ok(fOverlay.querySelector('#pe-mobileAgenda').textContent.includes('У друга (Смирнов М.)'));
+
+            fOverlay.querySelector('#pe-mobileAgenda .pe-ag-card').click();
+            const modalOverlay = envFriend.document.getElementById('mse-pe-modal-overlay');
+            assert.strictEqual(modalOverlay.style.display, 'flex');
+            assert.ok(modalOverlay.querySelector('.pe-sheet-handle'));
+
+            // Сплит-крестик на кнопке друга убирает только друга
+            friendClearBtn.click();
+            assert.strictEqual(fOverlay.classList.contains('has-active-friend'), false);
+            assert.strictEqual(friendClearBtn.style.display, 'none');
+
+            // Вкладка "Все" рендерит оба дня (ВТ и ЧТ)
+            const allTab = Array.from(fOverlay.querySelectorAll('.pe-day-tab')).find(b => b.dataset.day === 'all');
+            allTab.click();
+            assert.strictEqual(fOverlay.querySelectorAll('#pe-mobileAgenda .pe-ag-day-group').length, 2);
+            envFriend.window.MSE_PE.resetFilters();
+            assert.strictEqual(fOverlay.dataset.peDay, '3');
         });
 
         test('injected.js: мобильное расписание — корпуса, отзывы и фильтр общих пар внутри drawer', () => {
@@ -3282,6 +3406,7 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
                     enhanceBuildingNames,
                     enhanceTeacherTooltips,
                     ensureMobileFilterPanel,
+                    handleMainDomMutations,
                     linkDomEventsToCache,
                     highlightEventsForStudents,
                     clearSearch,
@@ -3390,10 +3515,15 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
             });
 
             assert.strictEqual(h.linkDomEventsToCache(), 2);
-            h.ensureMobileFilterPanel();
+
+            // Проверка 0ms монтирования #mse-mobile-filter-panel до дебаунс-таймера (без разрыва при открытии фильтров)
+            const origSetTimeout = env.setTimeout;
+            env.setTimeout = () => 99;
+            h.handleMainDomMutations([]);
+            env.setTimeout = origSetTimeout;
 
             const filterPanel = env.document.getElementById('mse-mobile-filter-panel');
-            assert.ok(filterPanel, 'Панель общих пар должна монтироваться внутрь мобильного фильтра');
+            assert.ok(filterPanel, 'Панель общих пар должна монтироваться синхронно в DOM-мутации до Paint без ожидания дебаунса');
             assert.strictEqual(filterPanel.previousElementSibling.tagName, 'FORM');
 
             // Открываем список друзей кнопкой "Выбрать" и отмечаем друга
@@ -3461,6 +3591,69 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
             assert.strictEqual(env.document.querySelector('.mse-mobile-match-badge'), null);
             h.stopAndCleanUp();
             assert.strictEqual(env.document.getElementById('mse-mobile-filter-panel'), null);
+            // Режим недели/месяца: зелёные недели, заголовки дней и общая рамка смежных пар
+            const monthEnv = createMockEnvironment('https://utmn.modeus.org/schedule-calendar/mobile?calendar=%7B%22view%22:%22agendaWeek%22,%22date%22:%222026-12-26%22%7D');
+            monthEnv.CustomEvent = CustomEvent;
+            const monthHook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_MOB_MONTH__ = {
+                    eventCache,
+                    selectedStudents,
+                    linkDomEventsToCache,
+                    highlightEventsForStudents,
+                    clearHighlight
+                };
+            }`;
+            executeScriptWithHook('src/injected.js', monthHook, monthEnv);
+
+            monthEnv.document.body.innerHTML = `
+                <mds-schedule-calendar-mobile>
+                    <span class="calendar-title">Декабрь 2026</span>
+                    <mds-schedule-calendar-mobile-month>
+                        <div class="calendar-content">
+                            <div class="week" id="wk-51"><div>51 нед</div><div>14-20</div></div>
+                            <div class="week week-selected" id="wk-52"><div>52 нед</div><div>21-27</div></div>
+                        </div>
+                        <div class="events-list">
+                            <div class="p-accordion-tab" id="day-fri">
+                                <div class="p-accordion-header"><a class="p-accordion-header-link"><span>пятница</span>, 25.12.2026</a></div>
+                                <div class="p-accordion-content"><mds-schedule-calendar-mobile-event-list>
+                                    <div><mds-schedule-calendar-mobile-event data-event-id="ev-fri"><div class="event" id="box-fri"></div></mds-schedule-calendar-mobile-event></div>
+                                </mds-schedule-calendar-mobile-event-list></div>
+                            </div>
+                            <div class="p-accordion-tab p-accordion-tab-active" id="day-sat">
+                                <div class="p-accordion-header"><a class="p-accordion-header-link"><span>суббота</span>, 26.12.2026</a></div>
+                                <div class="p-accordion-content"><mds-schedule-calendar-mobile-event-list>
+                                    <div><mds-schedule-calendar-mobile-event data-event-id="ev-sat-1"><div class="event" id="box-sat-1"></div></mds-schedule-calendar-mobile-event></div>
+                                    <div><mds-schedule-calendar-mobile-event data-event-id="ev-sat-2"><div class="event" id="box-sat-2"></div></mds-schedule-calendar-mobile-event></div>
+                                </mds-schedule-calendar-mobile-event-list></div>
+                            </div>
+                        </div>
+                    </mds-schedule-calendar-mobile-month>
+                </mds-schedule-calendar-mobile>
+            `;
+            const mh = monthEnv.__MSE_MOB_MONTH__;
+            mh.eventCache.set('ev-fri', { name: 'История', startsAtLocal: '2026-12-25T10:15:00', attendees: new Set(['Петров Пётр']) });
+            mh.eventCache.set('ev-sat-1', { name: 'Project Presentation', startsAtLocal: '2026-12-26T12:05:00', attendees: new Set(['Никитина Вероника Юрьевна']) });
+            mh.eventCache.set('ev-sat-2', { name: 'Reflection', startsAtLocal: '2026-12-26T14:05:00', attendees: new Set(['Никитина Вероника Юрьевна']) });
+            mh.selectedStudents.add('Никитина Вероника Юрьевна');
+            mh.highlightEventsForStudents();
+
+            assert.strictEqual(monthEnv.document.getElementById('wk-51').classList.contains('mse-week-has-match'), false);
+            assert.strictEqual(monthEnv.document.getElementById('wk-52').classList.contains('mse-week-has-match'), true, 'Неделя с общими парами должна обводиться зелёным');
+            assert.strictEqual(monthEnv.document.getElementById('day-fri').classList.contains('mse-day-has-match'), false);
+            assert.strictEqual(monthEnv.document.getElementById('day-sat').classList.contains('mse-day-has-match'), true, 'Заголовок дня с общими парами должен подсвечиваться зелёным');
+
+            const sat1 = monthEnv.document.getElementById('box-sat-1');
+            const sat2 = monthEnv.document.getElementById('box-sat-2');
+            assert.strictEqual(sat1.classList.contains('mse-match-join-header'), true, 'Первая пара подсвеченного дня стыкуется с шапкой');
+            assert.strictEqual(sat1.classList.contains('mse-match-join-next'), true, 'Верхняя из смежных общих пар сцепляется со следующей');
+            assert.strictEqual(sat2.classList.contains('mse-match-join-prev'), true, 'Нижняя из смежных общих пар сцепляется с предыдущей');
+
+            mh.clearHighlight();
+            assert.strictEqual(monthEnv.document.getElementById('wk-52').classList.contains('mse-week-has-match'), false);
+            assert.strictEqual(monthEnv.document.getElementById('day-sat').classList.contains('mse-day-has-match'), false);
+            assert.strictEqual(sat1.classList.contains('mse-match-join-next'), false);
         });
 
         test('injected.js: мобильные оценки (/lessons-list) и баннер умного пикера ФК на Ionic', () => {
