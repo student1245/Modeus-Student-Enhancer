@@ -3339,6 +3339,81 @@ body.mse-active {
         background: #15803d;
     }
 
+    modeus-student-results-mobile-lessons .lesson-wrap a.lesson-name {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        margin-right: 8px !important;
+    }
+
+    modeus-student-results-mobile-lessons .lesson-wrap a.lesson-name + div {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        max-width: none !important;
+    }
+
+    modeus-student-results-mobile-lessons .lesson-results {
+        display: inline-flex !important;
+        align-items: baseline !important;
+        justify-content: flex-end !important;
+        flex-wrap: nowrap !important;
+        flex-shrink: 0 !important;
+        width: auto !important;
+        min-width: max-content !important;
+        max-width: none !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: nowrap !important;
+        gap: 2px;
+    }
+
+    modeus-student-results-mobile-lessons .lesson-results > span {
+        width: auto !important;
+        max-width: none !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: nowrap !important;
+    }
+
+    modeus-student-results-mobile-lessons .lesson-results .mse-max-grade {
+        font-size: 11px !important;
+    }
+
+    app-selection-menu .smart-picker-banner.is-mobile-ionic {
+        margin: 12px 16px;
+        background: var(--ion-card-background, #1c1c1d);
+        color: var(--ion-text-color, #ffffff);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 10px;
+    }
+
+    app-selection-menu .smart-picker-banner.is-mobile-ionic:hover {
+        border-color: rgba(66, 140, 255, 0.45);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    }
+
+    app-selection-menu .smart-picker-banner.is-mobile-ionic .spb-icon {
+        background: rgba(66, 140, 255, 0.16);
+        border-color: rgba(66, 140, 255, 0.32);
+        color: var(--ion-color-primary, #428cff);
+    }
+
+    app-selection-menu .smart-picker-banner.is-mobile-ionic .spb-title {
+        color: var(--ion-text-color, #ffffff);
+    }
+
+    app-selection-menu .smart-picker-banner.is-mobile-ionic .spb-sub {
+        color: #a1a1aa;
+    }
+
+    app-selection-menu .smart-picker-banner.is-mobile-ionic .spb-action-btn {
+        background: var(--ion-color-primary, #428cff);
+        color: #ffffff;
+    }
+
+    app-selection-menu .smart-picker-banner.is-mobile-ionic .spb-action-btn:hover {
+        background: #3171e0;
+    }
+
     @supports (scrollbar-width: thin) and (-moz-appearance: none) {
         .selected-dropdown,
         #selected-students-container,

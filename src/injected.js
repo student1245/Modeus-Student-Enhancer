@@ -5705,11 +5705,36 @@
     document.addEventListener('mse:open-review-form', handleOpenReviewFormEvent);
 
     let lastCalendarParam = null;
+    const isSelectionMenusPage = (url = window.location.href) =>
+        url.includes('/learning-path-selection/menus/') || url.includes('/learning-path-selection-mobile/menus/');
+
+    const isGradesPageUrl = (url = window.location.href) =>
+        url.includes('/my-results') || url.includes('/student-card') || url.includes('/mobile-results');
+
+    const extractMobileCourseIdFromUrl = (urlString = window.location.href) => {
+        try {
+            const { pathname } = new URL(urlString, window.location?.origin || 'https://utmn.modeus.org');
+            const match = pathname.match(/\/lessons-list\/([^/?#]+)/);
+            return match && isValidModeusPathId(match[1]) ? match[1] : null;
+        } catch {
+            return null;
+        }
+    };
+
+    const extractMobileLessonIds = (href) => {
+        if (!href) return null;
+        const match = String(href).match(/\/lessons-list\/([^/?#]+)\/lesson\/([^/?#]+)/);
+        if (!match) return null;
+        const [, courseUnitId, lessonId] = match;
+        if (!isValidModeusPathId(courseUnitId) || !isValidModeusPathId(lessonId)) return null;
+        return { courseUnitId, lessonId };
+    };
+
     const processUrlChange = () => {
         const currentUrl = window.location.href;
         const urlObj = new URL(currentUrl);
 
-        // 1. Открытие карточки пары (боковая панель)
+        // 1. Открытие карточки пары (десктопная боковая панель или мобильная страница события)
         let newEventId = null;
         const param = urlObj.searchParams.get('selectedEvent');
         try {
@@ -5717,9 +5742,15 @@
         } catch (err) {
             logger.warn('Не удалось распарсить selectedEvent из URL:', err);
         }
+        if (!newEventId) {
+            const mobileEventMatch = urlObj.pathname.match(/\/schedule-calendar\/mobile\/events\/([^/?#]+)/);
+            if (mobileEventMatch && isValidModeusPathId(mobileEventMatch[1])) {
+                newEventId = mobileEventMatch[1];
+            }
+        }
         if (newEventId !== currentEventId) {
             currentEventId = newEventId;
-            setTimeout(() => { enhanceLists(); }, URL_LIST_ENHANCE_DELAY_MS);
+            setTimeout(() => { enhanceLists(); enhanceBuildingNames(); }, URL_LIST_ENHANCE_DELAY_MS);
         } else if (!newEventId) {
             currentEventId = null;
         }
@@ -5747,14 +5778,25 @@
             }
         }
 
-        // 3. Отслеживание перехода на страницу успеваемости / карточки студента
-        if (currentUrl.includes('/my-results') || currentUrl.includes('/student-card')) {
+        // 3. Отслеживание перехода на страницу успеваемости / мобильные оценки
+        if (isGradesPageUrl(currentUrl)) {
             if (mseCourseRealizationsMap.size === 0) {
                 restorePrimaryGradesFromCache();
             }
+            const mobileCourseId = extractMobileCourseIdFromUrl(currentUrl);
+            if (mobileCourseId && !mseLoadedCourseUnits.has(mobileCourseId)) {
+                const token = sessionStorage.getItem('id_token');
+                if (token) fetchCourseLessonTechnology(mobileCourseId, token);
+            }
             enhanceGradesTable();
-            setTimeout(enhanceGradesTable, GRADES_INITIAL_ENHANCE_DELAY_MS);
-            setTimeout(enhanceGradesTable, GRADES_SETTLE_ENHANCE_DELAY_MS);
+            enhanceMobileLessonsList();
+            setTimeout(() => { enhanceGradesTable(); enhanceMobileLessonsList(); }, GRADES_INITIAL_ENHANCE_DELAY_MS);
+            setTimeout(() => { enhanceGradesTable(); enhanceMobileLessonsList(); }, GRADES_SETTLE_ENHANCE_DELAY_MS);
+        }
+
+        // 4. Отслеживание выбора модулей ФК (десктоп и Ionic-версия)
+        if (isSelectionMenusPage(currentUrl)) {
+            enhanceSmartPickerBanner();
         }
     };
 
@@ -5865,7 +5907,15 @@
     const setupUI = () => {
         const fcToolbar = qs('.fc-toolbar') || qs('.fc-header-toolbar');
         const targetToolbar = fcToolbar || qs('.main-calendar-form');
-        if (!targetToolbar) return;
+        if (!targetToolbar) {
+            if (qs('mds-schedule-calendar-mobile')) {
+                ensureMobileFilterPanel();
+                if (eventCache.size === 0 && !activeLoadDataPromise) {
+                    loadAllData();
+                }
+            }
+            return;
+        }
 
         if (cachedSearchContainer) {
             if (!cachedSearchContainer.isConnected || cachedSearchContainer.parentElement !== targetToolbar) {
@@ -5960,6 +6010,7 @@
             .then(technologyData => {
                 storeCourseLessonTechnologies(courseUnitId, technologyData);
                 enhanceGradesTable();
+                enhanceMobileLessonsList();
             })
             .catch(err => logger.warn('Ошибка загрузки техкарты:', err));
     }
@@ -6518,6 +6569,101 @@
         adjustMeetingColumnWidths(meetingColumns, rows);
     }
 
+    function annotateMobileLessonSpan(span, maxGrade) {
+        if (!span || typeof maxGrade !== 'number' || maxGrade <= 0) return false;
+        const raw = span.textContent.trim();
+        const num = parseNumericGrade(raw);
+
+        if (num !== null) {
+            if (num >= maxGrade) {
+                span.classList.add('mse-max-done');
+                return true;
+            }
+            span.appendChild(createGradeBadge(maxGrade));
+            return true;
+        }
+
+        if (/^[-–—]$/.test(raw) || raw === '') {
+            if (raw === '') span.textContent = '–';
+            span.style.opacity = '0.72';
+            span.appendChild(createGradeBadge(maxGrade));
+            return true;
+        }
+        return false;
+    }
+
+    function annotateMobileLessonResults(resultsEl, maxGrades, lessonId) {
+        if (!resultsEl) return;
+        if (resultsEl.querySelector('.mse-max-grade') || resultsEl.querySelector('.mse-max-done')) return;
+
+        const valueSpans = qsa('span:not(.mse-max-grade)', resultsEl);
+        if (valueSpans.length === 0) return;
+
+        if (maxGrades && maxGrades.length > 0) {
+            const totalMax = Math.round(maxGrades.reduce((sum, val) => sum + (typeof val === 'number' ? val : 0), 0) * 100) / 100;
+            if (totalMax <= 0) return;
+
+            if (valueSpans.length >= 3) {
+                const score = calculateMultiPointScore(valueSpans.map(s => s.textContent), maxGrades);
+                if (score) {
+                    valueSpans[0].textContent = String(score.totalEarned);
+                    annotateMobileLessonSpan(valueSpans[0], totalMax);
+                    for (let i = 1; i < valueSpans.length; i++) valueSpans[i].remove();
+                    resultsEl.dataset.mseMobileEnhanced = '1';
+                    return;
+                }
+            }
+
+            if (valueSpans.length === maxGrades.length) {
+                valueSpans.forEach((span, idx) => annotateMobileLessonSpan(span, maxGrades[idx]));
+                resultsEl.dataset.mseMobileEnhanced = '1';
+                return;
+            }
+
+            if (annotateMobileLessonSpan(valueSpans[0], totalMax)) {
+                resultsEl.dataset.mseMobileEnhanced = '1';
+            }
+            return;
+        }
+
+        // Если в техкарте нет макс. балла для уже выставленной оценки — показываем / ?
+        if (!lessonId || !mseLessonMaxGrades.has(lessonId)) {
+            const numericSpan = valueSpans.find(s => parseNumericGrade(s.textContent.trim()) !== null);
+            if (numericSpan) {
+                numericSpan.appendChild(createUnknownGradeBadge());
+                resultsEl.dataset.mseMobileEnhanced = '1';
+            }
+        }
+    }
+
+    function enhanceMobileLessonsList() {
+        const lessonWraps = qsa('modeus-student-results-mobile-lessons .lesson-wrap');
+        if (lessonWraps.length === 0) return;
+
+        const urlCourseId = extractMobileCourseIdFromUrl(window.location.href);
+        if (mseLessonMaxGrades.size === 0 && mseCourseRealizationsMap.size === 0) {
+            restorePrimaryGradesFromCache();
+        }
+        if (urlCourseId && !mseLoadedCourseUnits.has(urlCourseId)) {
+            const token = sessionStorage.getItem('id_token');
+            if (token) fetchCourseLessonTechnology(urlCourseId, token);
+        }
+        if (mseLessonMaxGrades.size === 0) return;
+
+        lessonWraps.forEach(wrap => {
+            const link = qs('a.lesson-name', wrap);
+            const resultsEl = qs('.lesson-results', wrap);
+            if (!link || !resultsEl) return;
+
+            const parsedIds = extractMobileLessonIds(link.getAttribute('href'));
+            const courseUnitId = parsedIds?.courseUnitId || urlCourseId;
+            const lessonId = parsedIds?.lessonId || null;
+            const lessonName = String(link.textContent || '').trim().replace(/\s+/g, ' ');
+            const maxGrades = resolveLessonMaxGrades({ id: lessonId, name: lessonName }, courseUnitId);
+            annotateMobileLessonResults(resultsEl, maxGrades, lessonId);
+        });
+    }
+
     // 4. Обновление всплывающего тултипа
     function enhancePopovers() {
         qsa('ngb-popover-window, .popover, [role="tooltip"]').forEach(popover => {
@@ -6594,6 +6740,14 @@
     };
 
     const insertSmartPickerBanner = (banner) => {
+        // Стратегия 0: Мобильное приложение Ionic (карточка информации о кампании)
+        const mobileInfoCard = qs('app-selection-menu app-selection-menu-info-card');
+        if (mobileInfoCard) {
+            banner.classList.add('is-mobile-ionic');
+            mobileInfoCard.insertAdjacentElement('afterend', banner);
+            return true;
+        }
+
         // Стратегия 1: Поиск карточки меню выбора через поисковый инпут таблицы
         const searchInput = qs('input[placeholder*="Наименование"], input[placeholder*="элемент"]');
         if (searchInput) {
@@ -6781,9 +6935,9 @@
     };
 
     const enhanceSmartPickerBanner = () => {
-        const peHeader = Array.from(document.querySelectorAll('h1, h2')).find(el =>
-            el.textContent.includes('Физическая культура')
-        );
+        const peHeader = ['h1', 'h2', 'app-selection-menu-info-card h3']
+            .flatMap(sel => qsa(sel))
+            .find(el => el.textContent.includes('Физическая культура'));
 
         // Если это не кампания физкультуры, удаляем баннер (если он остался после SPA-перехода)
         if (!peHeader) {
@@ -6818,6 +6972,7 @@
             enhanceBuildingNames();
             renderFooterFeedback();
             enhanceGradesTable();
+            enhanceMobileLessonsList();
             enhancePopovers();
             updateAddFriendButtons();
 
@@ -6837,7 +6992,7 @@
                 highlightEventsForStudents();
             }
 
-            if (window.location.href.includes('/learning-path-selection/menus/')) {
+            if (isSelectionMenusPage()) {
                 enhanceSmartPickerBanner();
             } else {
                 qs(`#${ID_SMART_PICKER_BANNER}`)?.remove();
