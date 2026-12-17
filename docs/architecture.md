@@ -22,6 +22,7 @@
    * [2.7. Подсистема интерактивных опросов и аналитики](#27-подсистема-интерактивных-опросов-и-аналитики)
    * [2.8. Подсистема проверки обновлений ([MSE Update])](#28-подсистема-проверки-обновлений-mse-update)
    * [2.9. Подсистема векторных иконок (SVG Icon Subsystem)](#29-подсистема-векторных-иконок-svg-icon-subsystem)
+* [2.10. Адаптация под узкие экраны и мобильные маршруты Modeus](#210-адаптация-под-узкие-экраны-и-мобильные-маршруты-modeus)
 3. [Справочник API и хранилищ](#3-справочник-api-и-хранилищ)
    * [3.1. Эндпоинты платформы Modeus](#31-эндпоинты-платформы-modeus)
    * [3.2. Формат OAuth-хэша переадресации](#32-формат-oauth-хэша-переадресации)
@@ -430,6 +431,31 @@ modeus-beta/
   * В каталоге dev-инструментов `tools-src/` находится скрипт валидации, проверяющий двустороннее соответствие между файлами в `icons/svg/` и программным реестром `src/icons.js`.
   * Инструмент сканирует шаблоны компонентов на соблюдение правила Zero-Raw-SVG, гарантируя отсутствие несогласованной или дублирующейся SVG-разметки при дальнейшей разработке.
 
+### 2.10. Адаптация под узкие экраны и мобильные маршруты Modeus
+
+#### 1. Реализованная адаптивная и тач-основа (Фаза B)
+
+* **Предотвращение коллапса сайдбара Modeus (`styles/styles.css`):** На ширине `<= 544px` сам Modeus убирает левое боковое меню (`body .menu { width: 68px; height: 50px; background: none; overflow: hidden; }`, `body .content { margin-left: 0px; }`, `modeus-root modeus-aside-panel + div { width: 100%; }`). Правило компактного меню расширения строго ограничено диапазоном `@media only screen and (min-width: 545px) and (max-width: 1155px)`, чтобы не оставлять пустую 68-пиксельную полосу слева на мобильных экранах. Дополнительно добавлены `@media (max-width: 768px)` и `@media (max-width: 544px)`, ограничивающие ширину тултипов, поповеров, уведомлений, опроса и карточки прожектора (`max-width: calc(100vw - 24px)`).
+* **Форма входа ADFS (`src/sso-autologin.js`):** В `ensureSsoStyles()` добавлен медиаблок `@media (max-width: 520px)`, выравнивающий контейнер входа, поля `userNameInput` / `passwordInput` и кнопку `submitButton` на странице `fs.utmn.ru/adfs/ls` без горизонтальной обрезки на экранах `~360px`.
+* **Тач-взаимодействия в основном модуле (`src/injected.js`):**
+  * `calculateSpotlightCardPosition` зажимает ширину и координату карточки обучения внутри видимой ширины экрана;
+  * `enhanceTeacherTooltips` (через `bindEmptyTeacherReviewChip`, `bindExistingTeacherReviewHandlers`, `bindTeacherHoverHandlers`), `positionTeacherTooltip` и `pinnedTeacherTooltipAnchor` сохраняют hover на десктопе и добавляют тап-фиксацию подсказки (`.mse-teacher-has-review`, `#teacher-tooltip.is-pinned`) и управление с клавиатуры (`Enter` / `Space`) с закрытием по повторному клику, `Escape` или клику вне элемента;
+  * `setupNativePopoverObserver` / `cleanupNativePopoverObserver` дополнительно слушают capture `click` для показа поповеров друзей по тапу;
+  * `attachLostPointsToggleHandler` и `isTouchOrNarrowViewport()` используют `dblclick` для мыши и одиночный тап (`click`) на тач-устройствах или экранах `<= 768px` (с toast-пояснением при `missingMaxCount > 0`).
+* **Планировщик ФК и popup (`src/pe-module.js`, `styles/pe-styles.css`, `popup/popup.html`):** В модальном планировщике ФК добавлены переключатель дней недели `#pe-mobileDays` (`Вся неделя`, `ПН`–`СБ`, синхронизируемый через `setPeActiveDay`), контейнер `.pe-table-scroll` и закрепление колонки времени на `<= 768px` (медиаправила `900px`, `768px`, `540px`). В `popup/popup.html` убрано жёсткое ограничение ширины подсказок, расширены кнопки `#reload` / `.btn-grant-perm` и включено `touch-action: manipulation`.
+
+#### 2. Зафиксированная карта мобильных маршрутов Modeus (инспекция DOM на `360×780`, к реализации на следующем этапе)
+
+Modeus переключается на отдельные мобильные Angular-компоненты и маршруты (в логику `src/injected.js` они пока не подключены):
+
+| Маршрут | Корневые и ключевые узлы DOM | Отличие от десктопа | Согласованное решение для интеграции |
+| :--- | :--- | :--- | :--- |
+| `/schedule-calendar/mobile` | `MDS-SCHEDULE-CALENDAR-MOBILE`, `MDS-SCHEDULE-CALENDAR-MOBILE-WEEK`, `MDS-SCHEDULE-CALENDAR-MOBILE-EVENT-LIST`, `MDS-SCHEDULE-CALENDAR-MOBILE-EVENT` (`A.event-name`, `DIV.event-teachers`, `DIV.event-location`), `MDS-SCHEDULE-CALENDAR-MOBILE-LEGEND`; фильтры `DIV.filter-container`, `DIV.filter`, `BUTTON.filter-button` (`I.fa.fa-filter`) и кнопка `BUTTON.btn.btn-apply` | Отсутствуют `.fc-toolbar` и `.main-calendar-form`; верхняя шапка слишком узка для дополнительных кнопок | Подмену корпусов (`DIV.event-location`), тач-просмотр отзывов и бейджи выводить на карточках; поиск друзей и фильтр общих пар встраивать **внутрь штатного экрана фильтров** (по кнопке `BUTTON.filter-button`) |
+| `/schedule-calendar/mobile/events/<id>` | Аккордеон внутри `MDS-SCHEDULE-CALENDAR-MOBILE` («Общие сведения», «Время и место», «Команда», «Результаты», «Прочее») | Отсутствует десктопный контейнер `.teachers-list` | Адаптировать отображение преподавателей, корпусов и списка одногруппников («Команда») под секции аккордеона |
+| `/students-app/mobile-results` (`/details`) | `APP-STUDENT-RESULTS-MOBILE` (`DIV.course-name`, `DIV.course-result`) | Аккордеон без `<table>`, показывает только итоговые баллы по дисциплинам | Не перегружать верхний список курсов табличными расчётами |
+| `/students-app/mobile-results/lessons-list/<courseId>` | `MODEUS-STUDENT-RESULTS-MOBILE-LESSONS`, вкладки `.ant-tabs-tab` («Прошедшие» / «Будущие»), строки занятий (`SPAN.date`, `SPAN.lesson-type`, `A.lesson-name`, `DIV.lesson-results`) | Отдельный экран уроков внутри предмета | Отображать **полученные и максимальные баллы** непосредственно в строках занятий этого экрана |
+| `/learning-path-selection-mobile/menus` | Тёмный экран со списками кампаний (`ТЕКУЩИЕ`, `БЛИЖАЙШИЕ`, `ЗАВЕРШЕННЫЕ`) | Нет iframe и десктопного баннера `#mse-open-pe-btn` / `#mse-smart-picker-banner` | Встраивать кнопку запуска умного планировщика ФК рядом с карточкой кампании |
+
 ---
 
 ## 3. Справочник API и хранилищ
@@ -669,7 +695,7 @@ modeus-beta/
      * Контракт синхронного DOM-моста `<meta>` (5 метатегов) и экспорт полного публичного Console API из раздела 4.2 в `window`.
      * Детектор мёртвого CSS: выявление забытых `.class` и неиспользуемых `#id`-селекторов в `styles/styles.css` и `styles/pe-styles.css` с фильтрацией нативных классов Modeus/FullCalendar/Bootstrap.
      * Детектор мёртвых функций в `src/*.js`, верификация Zero-Raw-SVG (25/25 иконок) и проверка на 0 системных эмодзи.
-   * **Состав проверок Шага 2 (`2-unit-and-dom.test.js`, 70 тестов):**
+   * **Состав проверок Шага 2 (`2-unit-and-dom.test.js`, 73 теста):**
      * Версия манифеста считывается динамически из `manifest.json` (`getManifestVersion()`).
      * Сессия, токены и холодный старт (`keeper-early.js`): парсинг JWT payload с base64url символами и отсутствующим паддингом, расчёт истечения токенов, валидация сессии, обработка хэша `#mse_logout=1` и сохранение сессионных токенов при авторизации `#access_token=...`.
      * Криптография и автовход ADFS (`sso-autologin.js`): шифрование и дешифрование учётных данных AES-GCM (256 бит, Web Crypto API), уникальность векторов инициализации (IV) и устойчивость к битому шифротексту/ключам.
@@ -693,7 +719,7 @@ modeus-beta/
 
 6. **Непрерывная интеграция (GitHub Actions CI — `.github/workflows/ci.yml`):**
    * Все 3 шага тестовой системы выполняются автоматически в облачном окружении `ubuntu-latest` (Node.js 24) при каждом `push` в ветку `main` и при создании `pull_request`.
-   * Перед запуском тестового раннера CI-пайплайн поднимает браузер `google-chrome` в headless-режиме (`--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size=1280,800 --remote-debugging-port=9222 about:blank &`), дожидается готовности порта `9222` и прогоняет все 89 тестов (8 статических контрактов + 70 юнит/DOM + 11 живых CDP-тестов в Blink), а также валидатор `web-ext lint` для пакета Firefox/AMO.
+   * Перед запуском тестового раннера CI-пайплайн поднимает браузер `google-chrome` в headless-режиме (`--headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --window-size=1280,800 --remote-debugging-port=9222 about:blank &`), дожидается готовности порта `9222` и прогоняет все 92 теста (8 статических контрактов + 73 юнит/DOM + 11 живых CDP-тестов в Blink), а также валидатор `web-ext lint` для пакета Firefox/AMO.
    * Каталоги `.github/`, `docs/`, `icons/svg/` и черновик `data/survey.json` исключаются из релизного архива: `.github/workflows/release.yml` из единого [`manifest.json`](../manifest.json) собирает `Modeus-Student-Enhancer-<tag>.zip` (без `browser_specific_settings` для Chromium) и (при наличии `AMO_JWT_ISSUER` / `AMO_JWT_SECRET`) автоматически отправляет AMO-пакет с `background.scripts` в Mozilla Add-ons через `web-ext sign --channel=listed`.
 
    > [!IMPORTANT]
