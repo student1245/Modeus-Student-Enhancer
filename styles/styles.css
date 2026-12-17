@@ -398,8 +398,8 @@ body.mse-active {
         }
     }
 
-    /* Официальное сворачивание боковой панели Модеуса с 1155px (вместо 1100px) */
-    @media only screen and (max-width: 1155px) {
+    /* Официальное сворачивание боковой панели Модеуса на 545px..1155px (вместо <= 1100px); на <= 544px панель прячется полностью */
+    @media only screen and (min-width: 545px) and (max-width: 1155px) {
         .p-panelmenu .p-panelmenu-header > a .p-menuitem-text,
         .p-panelmenu .p-panelmenu-header:not(.p-highlight):not(.p-disabled) > a .p-menuitem-text,
         .p-panelmenu .p-panelmenu-header.p-highlight > a .p-menuitem-text,
@@ -1094,6 +1094,15 @@ body.mse-active {
         box-sizing: border-box;
     }
 
+    #teacher-tooltip.is-pinned {
+        pointer-events: auto;
+    }
+
+    .mse-teacher-has-review {
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+
     #teacher-tooltip::before {
         content: "";
         position: absolute;
@@ -1486,6 +1495,8 @@ body.mse-active {
         box-shadow: 0 20px 35px -5px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.08);
         padding: 16px 18px;
         width: 310px;
+        max-width: calc(100vw - 20px);
+        box-sizing: border-box;
         z-index: 10002;
         font-family: inherit;
         animation: mseSpotlightFadeIn 0.2s ease-out;
@@ -2254,6 +2265,18 @@ body.mse-active {
         cursor: help;
     }
 
+    .mse-lost-toggleable {
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+
+    @media (hover: none), (pointer: coarse), (max-width: 768px) {
+        .mse-lost-toggleable {
+            text-decoration: underline dotted #cbd5e1;
+            text-underline-offset: 3px;
+        }
+    }
+
     /* 9. Всплывающие уведомления (Toast) вместо alert() */
     #mse-toast-container {
         position: fixed;
@@ -2888,6 +2911,79 @@ body.mse-active {
         #mse-review-modal-footer .btn-main {
             flex: 1 1 auto;
             justify-content: center;
+        }
+    }
+
+    @media (max-width: 768px) {
+        .main-calendar-form {
+            flex-wrap: wrap !important;
+            row-gap: 6px !important;
+            padding-right: 8px !important;
+        }
+
+        .main-calendar-form .location_table {
+            display: none !important;
+        }
+
+        .fc-time-grid-event {
+            touch-action: manipulation;
+        }
+
+        .smart-picker-banner {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 10px;
+            padding: 12px;
+        }
+
+        .spb-action-btn {
+            width: 100%;
+            justify-content: center;
+        }
+
+        .ver-popover {
+            width: min(320px, calc(100vw - 24px));
+            max-width: calc(100vw - 24px);
+        }
+
+        #mse-survey-popup {
+            width: calc(100vw - 24px);
+            max-width: 360px;
+            right: 12px;
+            left: 12px;
+            bottom: 12px;
+            margin: 0 auto;
+        }
+
+        #mse-toast-container {
+            top: 12px;
+            right: 12px;
+            left: 12px;
+            max-width: calc(100vw - 24px);
+        }
+
+        .main-content .p-datatable-wrapper,
+        .main-content .ui-table-wrapper {
+            overflow-x: auto !important;
+            -webkit-overflow-scrolling: touch;
+        }
+    }
+
+    @media (max-width: 544px) {
+        .calendar-container .calendar-row .event-card-block,
+        &:has(.menu:not(.menu-small)) .calendar-container .calendar-row .event-card-block,
+        modeus-aside-panel:has(.menu:not(.menu-small)) + div .calendar-container .calendar-row .event-card-block {
+            width: min(350px, calc(100vw - 16px)) !important;
+            max-width: calc(100vw - 16px) !important;
+        }
+
+        #enhancer-search-container.is-compact #mse-search-popover.is-open {
+            width: min(280px, calc(100vw - 24px)) !important;
+        }
+
+        #teacher-tooltip {
+            min-width: min(220px, calc(100vw - 24px));
+            max-width: calc(100vw - 24px);
         }
     }
 

@@ -1471,7 +1471,18 @@ window.MSE_PE = (function () {
                         </button>
                     </div>
                 </div>
-                <table><thead><tr><th>Пара</th><th>ПН</th><th>ВТ</th><th>СР</th><th>ЧТ</th><th>ПТ</th><th>СБ</th></tr></thead><tbody id="pe-tableBody"></tbody></table>
+                <div class="pe-mobile-days" id="pe-mobileDays" role="tablist" aria-label="День недели">
+                    <button type="button" class="pe-day-tab is-active" data-day="all">Вся неделя</button>
+                    <button type="button" class="pe-day-tab" data-day="2">ПН</button>
+                    <button type="button" class="pe-day-tab" data-day="3">ВТ</button>
+                    <button type="button" class="pe-day-tab" data-day="4">СР</button>
+                    <button type="button" class="pe-day-tab" data-day="5">ЧТ</button>
+                    <button type="button" class="pe-day-tab" data-day="6">ПТ</button>
+                    <button type="button" class="pe-day-tab" data-day="7">СБ</button>
+                </div>
+                <div class="pe-table-scroll">
+                    <table><thead><tr><th>Пара</th><th>ПН</th><th>ВТ</th><th>СР</th><th>ЧТ</th><th>ПТ</th><th>СБ</th></tr></thead><tbody id="pe-tableBody"></tbody></table>
+                </div>
             </div>
             <div id="mse-pe-modal-overlay"><div id="mse-pe-modal"><div id="mse-pe-modal-header" class="m-header"><div><div id="mse-pe-mTitle">Спорт</div><div id="mse-pe-mSubtitle"></div></div><button id="mse-pe-modal-close-btn" class="sec-modal-close-btn" aria-label="Закрыть">${getSvgIcon('x', { size: 16, strokeWidth: 2 })}</button></div><div id="mse-pe-modal-body"></div></div></div>`;
     }
@@ -1565,6 +1576,15 @@ window.MSE_PE = (function () {
         });
     }
 
+    function setPeActiveDay(overlay, dayKey) {
+        if (!overlay) return;
+        const normalizedDay = dayKey || 'all';
+        overlay.dataset.peDay = normalizedDay;
+        overlay.querySelectorAll('.pe-day-tab').forEach(btn => {
+            btn.classList.toggle('is-active', btn.dataset.day === normalizedDay);
+        });
+    }
+
     function bindPeOverlayControls(overlay) {
         document.getElementById('mse-pe-close').addEventListener('click', () => {
             overlay.style.display = 'none';
@@ -1587,6 +1607,11 @@ window.MSE_PE = (function () {
         overlay.addEventListener('click', (event) => {
             if (friendContainer?.classList.contains('is-popover-open') && !friendContainer.contains(event.target)) {
                 togglePeFriendPopover(false);
+            }
+            const dayTab = event.target.closest('.pe-day-tab');
+            if (dayTab) {
+                setPeActiveDay(overlay, dayTab.dataset.day);
+                return;
             }
             const busyCard = event.target.closest('.busy-card.is-expandable');
             if (busyCard) {
@@ -1663,6 +1688,7 @@ window.MSE_PE = (function () {
             initMultiSelects();
 
             const overlay = document.getElementById('mse-pe-overlay');
+            setPeActiveDay(overlay, 'all');
             overlay.style.display = 'block';
             attachSmoothScrollbar(overlay);
             const modalBody = document.getElementById('mse-pe-modal-body');
@@ -1675,6 +1701,7 @@ window.MSE_PE = (function () {
             selectAllOptions('sport', true);
             selectAllOptions('campus', true);
             applyDefaultFiltersState();
+            setPeActiveDay(document.getElementById('mse-pe-overlay'), 'all');
             collapsedRows.clear();
             window.MSE_PE_clearFriend();
             togglePeFriendPopover(false);

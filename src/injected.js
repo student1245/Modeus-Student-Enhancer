@@ -1532,14 +1532,16 @@
 
     const calculateSpotlightCardPosition = (targetPanel, cardWidth = 310) => {
         const rect = targetPanel.getBoundingClientRect();
-        const viewportWidth = window.innerWidth;
-        const viewportHeight = window.innerHeight;
+        const viewportWidth = document.documentElement?.clientWidth || window.innerWidth;
+        const viewportHeight = document.documentElement?.clientHeight || window.innerHeight;
+        const effectiveWidth = Math.min(cardWidth, Math.max(220, viewportWidth - 20));
         const offset = 14;
 
         let left = rect.right + offset;
-        if (left + cardWidth > viewportWidth - 10) {
-            left = Math.max(10, rect.left - cardWidth - offset);
+        if (left + effectiveWidth > viewportWidth - 10) {
+            left = rect.left - effectiveWidth - offset;
         }
+        left = Math.max(10, Math.min(left, Math.max(10, viewportWidth - effectiveWidth - 10)));
 
         let top = Math.max(12, rect.top);
         const estimatedCardHeight = 180;
@@ -1995,6 +1997,8 @@
         }
         cleanupNativePopoverObserver();
         cleanupCalendarResizeObserver();
+        document.removeEventListener('click', handleOutsideTeacherTooltipClick, true);
+        document.removeEventListener('keydown', handleTeacherTooltipEscape);
         document.removeEventListener('click', handleOutsideSearchClick);
         document.removeEventListener('click', handleOutsideUpdateClick);
         document.removeEventListener('mse:databases-updated', handleDatabasesUpdated);
@@ -2105,8 +2109,27 @@
         'Смешанная': { cls: 'is-mix', icon: 'circle-minus' }
     };
 
+    let pinnedTeacherTooltipAnchor = null;
+
+    const handleOutsideTeacherTooltipClick = (event) => {
+        if (!pinnedTeacherTooltipAnchor) return;
+        const tooltip = qs(`#${ID_TEACHER_TOOLTIP}`);
+        if (tooltip && tooltip.contains(event.target)) return;
+        if (pinnedTeacherTooltipAnchor.contains && pinnedTeacherTooltipAnchor.contains(event.target)) return;
+        removeTeacherTooltip();
+    };
+
+    const handleTeacherTooltipEscape = (event) => {
+        if (event.key === 'Escape' && pinnedTeacherTooltipAnchor) {
+            removeTeacherTooltip();
+        }
+    };
+
     const removeTeacherTooltip = () => {
         qs(`#${ID_TEACHER_TOOLTIP}`)?.remove();
+        pinnedTeacherTooltipAnchor = null;
+        document.removeEventListener('click', handleOutsideTeacherTooltipClick, true);
+        document.removeEventListener('keydown', handleTeacherTooltipEscape);
     };
 
     const formatReviewBulletsHtml = (rawReview) => {
@@ -2139,7 +2162,7 @@
         const viewportW = document.documentElement?.clientWidth || window.innerWidth || 1280;
         const viewportH = document.documentElement?.clientHeight || window.innerHeight || 800;
         const gap = 8;
-        const margin = 24;
+        const margin = viewportW <= 560 ? 12 : 24;
 
         tooltip.classList.remove('is-flipped');
         tooltip.style.display = 'block';
@@ -2151,15 +2174,37 @@
 
         const clampedLeft = Math.round(Math.max(margin, Math.min(rect.left, viewportW - tipW - margin)));
         const shouldFlip = (rect.bottom + gap + tipH > viewportH - margin) && (rect.top - gap - tipH >= margin);
-        const finalTop = shouldFlip
-            ? Math.round(rect.top - tipH - gap)
-            : Math.round(rect.bottom + gap);
+        const rawTop = shouldFlip ? (rect.top - tipH - gap) : (rect.bottom + gap);
+        const maxTop = Math.max(margin, viewportH - tipH - margin);
+        const finalTop = Math.round(Math.max(margin, Math.min(rawTop, maxTop)));
         const caretLeft = Math.round(Math.max(14, Math.min(rect.left - clampedLeft + 16, tipW - 22)));
 
         tooltip.classList.toggle('is-flipped', shouldFlip);
         tooltip.style.left = `${clampedLeft}px`;
         tooltip.style.top = `${finalTop}px`;
         tooltip.style.setProperty?.('--mse-tt-caret-left', `${caretLeft}px`);
+    };
+
+    const showTeacherTooltip = (anchorEl, review, { pinned = false } = {}) => {
+        let tooltip = qs(`#${ID_TEACHER_TOOLTIP}`);
+        if (!tooltip) {
+            tooltip = document.createElement('div');
+            tooltip.id = ID_TEACHER_TOOLTIP;
+            document.body.appendChild(tooltip);
+        }
+
+        tooltip.innerHTML = buildTeacherTooltipHtml(review);
+        tooltip.classList.toggle('is-pinned', pinned);
+        if (pinned) {
+            pinnedTeacherTooltipAnchor = anchorEl;
+            document.removeEventListener('click', handleOutsideTeacherTooltipClick, true);
+            document.removeEventListener('keydown', handleTeacherTooltipEscape);
+            document.addEventListener('click', handleOutsideTeacherTooltipClick, true);
+            document.addEventListener('keydown', handleTeacherTooltipEscape);
+        } else {
+            pinnedTeacherTooltipAnchor = null;
+        }
+        positionTeacherTooltip(tooltip, anchorEl);
     };
 
     const extractTeacherDiscipline = (anchorEl) => {
@@ -2172,6 +2217,88 @@
         if (!card) return '';
         const titleEl = card.querySelector('.event-name') || card.querySelector('.event-card-header__title') || card.querySelector('h1') || card.querySelector('h2') || card.querySelector('h3');
         return titleEl ? String(titleEl.textContent || '').trim().replace(/\s+/g, ' ') : '';
+    };
+
+    const hasActiveTextSelection = () =>
+        typeof window.getSelection === 'function' && Boolean(window.getSelection()?.toString().trim());
+
+    const openEmptyTeacherReviewModal = (div, displayFio) => {
+        removeTeacherTooltip();
+        openTeacherReviewModal({
+            teacherFio: displayFio,
+            discipline: extractTeacherDiscipline(div)
+        });
+    };
+
+    const bindEmptyTeacherReviewChip = (div, displayFio, teacherKey) => {
+        if (div.querySelector('.mse-teacher-add-chip')) return;
+        div.classList.add('mse-teacher-empty');
+        const chipBtn = document.createElement('button');
+        chipBtn.type = 'button';
+        chipBtn.className = 'mse-teacher-add-chip';
+        chipBtn.title = 'Анонимно оставить отзыв';
+        chipBtn.innerHTML = `${SVG_PEN_LINE}<span>Нет отзывов · оставить первый</span>`;
+        chipBtn.addEventListener('click', (event) => {
+            event?.preventDefault?.();
+            event?.stopPropagation?.();
+            openEmptyTeacherReviewModal(div, displayFio);
+        });
+        div.appendChild(chipBtn);
+
+        div.addEventListener('click', (event) => {
+            if (event.target?.closest?.('.mse-teacher-add-chip')) return;
+            if (hasActiveTextSelection() || teacherReviews.has(teacherKey)) return;
+            event?.preventDefault?.();
+            openEmptyTeacherReviewModal(div, displayFio);
+        });
+    };
+
+    const bindExistingTeacherReviewHandlers = (div, teacherKey) => {
+        div.classList.add('mse-teacher-has-review');
+        div.setAttribute('tabindex', '0');
+        div.setAttribute('role', 'button');
+
+        const togglePinnedTooltip = (event) => {
+            if (hasActiveTextSelection()) return;
+            const review = teacherReviews.get(teacherKey);
+            if (!review) {
+                removeTeacherTooltip();
+                return;
+            }
+            event?.preventDefault?.();
+            event?.stopPropagation?.();
+            if (pinnedTeacherTooltipAnchor === div) {
+                removeTeacherTooltip();
+                return;
+            }
+            showTeacherTooltip(div, review, { pinned: true });
+        };
+
+        div.addEventListener('click', togglePinnedTooltip);
+        div.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                togglePinnedTooltip(event);
+            }
+        });
+    };
+
+    const bindTeacherHoverHandlers = (div, teacherKey) => {
+        div.addEventListener('mouseenter', (e) => {
+            if (pinnedTeacherTooltipAnchor && pinnedTeacherTooltipAnchor !== div) return;
+            const review = teacherReviews.get(teacherKey);
+            if (!review) {
+                if (!pinnedTeacherTooltipAnchor) removeTeacherTooltip();
+                return;
+            }
+            if (pinnedTeacherTooltipAnchor === div) return;
+            showTeacherTooltip(e.currentTarget || div, review, { pinned: false });
+        });
+
+        div.addEventListener('mouseleave', () => {
+            if (!pinnedTeacherTooltipAnchor) {
+                removeTeacherTooltip();
+            }
+        });
     };
 
     const enhanceTeacherTooltips = () => {
@@ -2187,56 +2314,13 @@
             const canSubmitEmpty = !hasReview &&
                 Boolean(sharedUtils?.isValidTeacherFioFormat ? sharedUtils.isValidTeacherFioFormat(displayFio) : displayFio.split(' ').length >= 2);
 
-            if (canSubmitEmpty && !div.querySelector('.mse-teacher-add-chip')) {
-                div.classList.add('mse-teacher-empty');
-                const chipBtn = document.createElement('button');
-                chipBtn.type = 'button';
-                chipBtn.className = 'mse-teacher-add-chip';
-                chipBtn.title = 'Анонимно оставить отзыв';
-                chipBtn.innerHTML = `${SVG_PEN_LINE}<span>Нет отзывов · оставить первый</span>`;
-                chipBtn.addEventListener('click', (event) => {
-                    event?.preventDefault?.();
-                    event?.stopPropagation?.();
-                    removeTeacherTooltip();
-                    openTeacherReviewModal({
-                        teacherFio: displayFio,
-                        discipline: extractTeacherDiscipline(div)
-                    });
-                });
-                div.appendChild(chipBtn);
-
-                div.addEventListener('click', (event) => {
-                    if (event.target?.closest?.('.mse-teacher-add-chip')) return;
-                    if (typeof window.getSelection === 'function' && window.getSelection()?.toString().trim()) return;
-                    if (teacherReviews.has(teacherKey)) return;
-                    event?.preventDefault?.();
-                    removeTeacherTooltip();
-                    openTeacherReviewModal({
-                        teacherFio: displayFio,
-                        discipline: extractTeacherDiscipline(div)
-                    });
-                });
+            if (canSubmitEmpty) {
+                bindEmptyTeacherReviewChip(div, displayFio, teacherKey);
+            } else if (hasReview) {
+                bindExistingTeacherReviewHandlers(div, teacherKey);
             }
 
-            div.addEventListener('mouseenter', (e) => {
-                const review = teacherReviews.get(teacherKey);
-                if (!review) {
-                    removeTeacherTooltip();
-                    return;
-                }
-
-                let tooltip = qs(`#${ID_TEACHER_TOOLTIP}`);
-                if (!tooltip) {
-                    tooltip = document.createElement('div');
-                    tooltip.id = ID_TEACHER_TOOLTIP;
-                    document.body.appendChild(tooltip);
-                }
-
-                tooltip.innerHTML = buildTeacherTooltipHtml(review);
-                positionTeacherTooltip(tooltip, e.currentTarget || div);
-            });
-
-            div.addEventListener('mouseleave', removeTeacherTooltip);
+            bindTeacherHoverHandlers(div, teacherKey);
             div.setAttribute('data-enhanced-teacher', 'true');
         });
     };
@@ -2444,6 +2528,7 @@
     const setupNativePopoverObserver = () => {
         if (nativePopoverObserver) return;
         document.addEventListener('mouseover', handleCardMouseOver, true);
+        document.addEventListener('click', handleCardMouseOver, true);
         nativePopoverObserver = new MutationObserver(handleBodyMutations);
         nativePopoverObserver.observe(document.body, { childList: true, subtree: true });
     };
@@ -2454,6 +2539,7 @@
             nativePopoverObserver = null;
         }
         document.removeEventListener('mouseover', handleCardMouseOver, true);
+        document.removeEventListener('click', handleCardMouseOver, true);
         hoveredHighlightedEventId = null;
     };
 
@@ -5699,19 +5785,30 @@
         return { totalLost, evaluatedWithMaxCount, missingMaxCount };
     }
 
-    function formatLostPointsCellHtml({ totalLost, evaluatedWithMaxCount, missingMaxCount }) {
+    function getLostPointsNoteText({ evaluatedWithMaxCount, missingMaxCount }) {
+        const totalGradedCount = evaluatedWithMaxCount + missingMaxCount;
+        if (totalGradedCount === 0 || missingMaxCount === 0) return '';
+        const unknownRatio = missingMaxCount / totalGradedCount;
+        const percent = Math.round(unknownRatio * 100);
+        if (unknownRatio > GRADES_MAX_UNKNOWN_THRESHOLD || evaluatedWithMaxCount === 0) {
+            return `Невозможно рассчитать потери: у ${missingMaxCount} из ${totalGradedCount} оценок (${percent}%) в техкарте Модеуса не указан макс. балл.`;
+        }
+        return `Неполный расчет: у ${missingMaxCount} из ${totalGradedCount} оценок (${percent}%) в техкарте Модеуса не указан макс. балл.`;
+    }
+
+    function formatLostPointsCellHtml(summary) {
+        const { totalLost, evaluatedWithMaxCount, missingMaxCount } = summary;
         const totalGradedCount = evaluatedWithMaxCount + missingMaxCount;
         const unknownRatio = totalGradedCount > 0 ? (missingMaxCount / totalGradedCount) : 0;
+        const noteText = getLostPointsNoteText(summary);
+        const titleAttr = noteText ? ` title="${escapeHtml(noteText)}"` : '';
 
         if (totalGradedCount > 0 && (unknownRatio > GRADES_MAX_UNKNOWN_THRESHOLD || evaluatedWithMaxCount === 0)) {
-            const percent = Math.round(unknownRatio * 100);
-            return `<span class="mse-lost-na mse-lost-help" title="Невозможно рассчитать потери: у ${missingMaxCount} из ${totalGradedCount} оценок (${percent}%) в техкарте Модеуса не указан макс. балл.">Н/Д*</span>`;
+            return `<span class="mse-lost-na mse-lost-help"${titleAttr}>Н/Д*</span>`;
         }
 
         const lostPoints = Math.round(totalLost * 100) / 100;
         if (missingMaxCount > 0) {
-            const percent = Math.round(unknownRatio * 100);
-            const titleAttr = ` title="Неполный расчет: у ${missingMaxCount} из ${totalGradedCount} оценок (${percent}%) в техкарте Модеуса не указан макс. балл."`;
             return lostPoints > 0
                 ? `<span class="mse-lost-negative mse-lost-help"${titleAttr}>-${totalLost.toFixed(2)}*</span>`
                 : `<span class="mse-lost-zero mse-lost-help"${titleAttr}>0.00*</span>`;
@@ -5722,23 +5819,51 @@
             : '<span class="mse-lost-zero">0.00</span>';
     }
 
+    function isTouchOrNarrowViewport() {
+        const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(hover: none), (pointer: coarse)').matches;
+        const narrow = (document.documentElement?.clientWidth || window.innerWidth || 1280) <= 768;
+        return coarse || narrow;
+    }
+
+    function toggleLostPointsCell(totalTd, tds, meetingColumns, matchedLessons, courseUnitId, { notifyMissing = false } = {}) {
+        if (totalTd.dataset.mseLostMode === '1') {
+            totalTd.textContent = totalTd.dataset.mseOrigText;
+            totalTd.dataset.mseLostMode = '0';
+            return;
+        }
+        const summary = computeRowLostPointsSummary(tds, meetingColumns, matchedLessons, courseUnitId);
+        totalTd.dataset.mseOrigText = totalTd.textContent.trim();
+        totalTd.dataset.mseLostMode = '1';
+        totalTd.innerHTML = formatLostPointsCellHtml(summary);
+        if (notifyMissing) {
+            const noteText = getLostPointsNoteText(summary);
+            if (noteText) showToast(noteText, 'info');
+        }
+    }
+
     function attachLostPointsToggleHandler(totalTd, tds, meetingColumns, matchedLessons, courseUnitId) {
         if (!totalTd) return;
         const currentTotalNum = parseNumericGrade(totalTd.textContent.trim());
         if (currentTotalNum === null || totalTd.dataset.mseDblclickAttached) return;
 
         totalTd.dataset.mseDblclickAttached = '1';
-        totalTd.addEventListener('dblclick', (event) => {
+        totalTd.classList.add('mse-lost-toggleable');
+        let lastPointerType = '';
+        const shouldUseSingleTap = () => lastPointerType === 'touch' || isTouchOrNarrowViewport();
+
+        totalTd.addEventListener('pointerdown', (event) => {
+            lastPointerType = event.pointerType || '';
+        });
+        totalTd.addEventListener('click', (event) => {
+            if (!shouldUseSingleTap()) return;
+            if (typeof window.getSelection === 'function' && window.getSelection()?.toString().trim()) return;
             event.stopPropagation();
-            if (totalTd.dataset.mseLostMode === '1') {
-                totalTd.textContent = totalTd.dataset.mseOrigText;
-                totalTd.dataset.mseLostMode = '0';
-                return;
-            }
-            const summary = computeRowLostPointsSummary(tds, meetingColumns, matchedLessons, courseUnitId);
-            totalTd.dataset.mseOrigText = totalTd.textContent.trim();
-            totalTd.dataset.mseLostMode = '1';
-            totalTd.innerHTML = formatLostPointsCellHtml(summary);
+            toggleLostPointsCell(totalTd, tds, meetingColumns, matchedLessons, courseUnitId, { notifyMissing: true });
+        });
+        totalTd.addEventListener('dblclick', (event) => {
+            if (shouldUseSingleTap()) return;
+            event.stopPropagation();
+            toggleLostPointsCell(totalTd, tds, meetingColumns, matchedLessons, courseUnitId);
         });
     }
 

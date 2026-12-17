@@ -1498,3 +1498,206 @@ body.mse-scrollbar-dragging {
         margin-left: 0 !important;
     }
 }
+
+#mse-pe-overlay .pe-mobile-days {
+    display: none;
+}
+
+#mse-pe-overlay .pe-table-scroll {
+    width: 100%;
+    min-width: 0;
+}
+
+@media (max-width: 900px) {
+    #mse-pe-overlay .container {
+        padding: 0 12px 24px 12px;
+        min-height: 100dvh;
+    }
+
+    #mse-pe-overlay .header-panel {
+        padding: 14px 12px 12px 12px;
+        margin: 0 -12px 12px -12px;
+        gap: 10px;
+        justify-content: flex-start;
+    }
+
+    #mse-pe-overlay .header-panel h2 {
+        font-size: 18px;
+        line-height: 1.25;
+        padding-right: 40px;
+        text-align: left;
+        justify-content: flex-start;
+        white-space: normal;
+    }
+
+    #mse-pe-overlay .modal-close-btn {
+        top: 12px !important;
+        right: 12px !important;
+    }
+
+    #mse-pe-overlay .filters-group {
+        flex-wrap: wrap !important;
+        justify-content: flex-start !important;
+        gap: 6px;
+    }
+
+    #mse-pe-overlay .toolbar-divider {
+        display: none;
+    }
+
+    #mse-pe-overlay .ms-btn {
+        min-width: 140px;
+        max-width: 100%;
+    }
+}
+
+@media (max-width: 768px) {
+    #mse-pe-overlay .pe-mobile-days {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        overflow-x: auto;
+        padding-bottom: 10px;
+        margin-bottom: 2px;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    #mse-pe-overlay .pe-mobile-days::-webkit-scrollbar {
+        display: none;
+    }
+
+    #mse-pe-overlay .pe-day-tab {
+        height: 32px;
+        padding: 0 12px;
+        border-radius: 99px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #475569;
+        font-size: 12.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+        flex-shrink: 0;
+        touch-action: manipulation;
+        transition: all 0.15s ease;
+    }
+
+    #mse-pe-overlay .pe-day-tab.is-active {
+        background: #2563eb;
+        border-color: #2563eb;
+        color: #ffffff;
+    }
+
+    #mse-pe-overlay .pe-table-scroll {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        border-radius: 6px;
+    }
+
+    #mse-pe-overlay .pe-table-scroll table {
+        min-width: 760px;
+    }
+
+    #mse-pe-overlay th:first-child,
+    #mse-pe-overlay td.time-cell {
+        position: sticky;
+        left: 0;
+        z-index: 6;
+    }
+
+    #mse-pe-overlay th:first-child {
+        z-index: 7;
+    }
+
+    #mse-pe-overlay[data-pe-day="2"] table th:not(:first-child):not(:nth-child(2)),
+    #mse-pe-overlay[data-pe-day="2"] table td:not(:first-child):not(:nth-child(2)),
+    #mse-pe-overlay[data-pe-day="3"] table th:not(:first-child):not(:nth-child(3)),
+    #mse-pe-overlay[data-pe-day="3"] table td:not(:first-child):not(:nth-child(3)),
+    #mse-pe-overlay[data-pe-day="4"] table th:not(:first-child):not(:nth-child(4)),
+    #mse-pe-overlay[data-pe-day="4"] table td:not(:first-child):not(:nth-child(4)),
+    #mse-pe-overlay[data-pe-day="5"] table th:not(:first-child):not(:nth-child(5)),
+    #mse-pe-overlay[data-pe-day="5"] table td:not(:first-child):not(:nth-child(5)),
+    #mse-pe-overlay[data-pe-day="6"] table th:not(:first-child):not(:nth-child(6)),
+    #mse-pe-overlay[data-pe-day="6"] table td:not(:first-child):not(:nth-child(6)),
+    #mse-pe-overlay[data-pe-day="7"] table th:not(:first-child):not(:nth-child(7)),
+    #mse-pe-overlay[data-pe-day="7"] table td:not(:first-child):not(:nth-child(7)) {
+        display: none;
+    }
+
+    #mse-pe-overlay[data-pe-day]:not([data-pe-day="all"]) .pe-table-scroll table {
+        min-width: 0;
+        width: 100%;
+    }
+
+    #mse-pe-overlay .sport-card,
+    #mse-pe-overlay .busy-card {
+        touch-action: manipulation;
+    }
+}
+
+@media (max-width: 540px) {
+    #mse-pe-overlay .custom-multiselect {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
+    }
+
+    #mse-pe-overlay .ms-btn {
+        width: 100%;
+        min-width: 0;
+    }
+
+    #mse-pe-overlay .ms-dropdown {
+        width: min(260px, calc(100vw - 24px));
+    }
+
+    #mse-pe-overlay .pill-check {
+        font-size: 12px;
+        padding: 0 9px;
+        height: 32px;
+    }
+
+    #mse-pe-overlay .pe-friend-popover {
+        left: 0;
+        right: auto;
+        width: min(300px, calc(100vw - 24px));
+    }
+
+    #mse-pe-modal-overlay {
+        padding: 8px;
+    }
+
+    #mse-pe-modal {
+        width: 100%;
+        max-height: 94dvh;
+        border-radius: 10px;
+    }
+
+    #mse-pe-modal-header,
+    #mse-pe-overlay .m-header {
+        padding: 12px 14px;
+    }
+
+    #mse-pe-modal-body {
+        padding: 12px 14px 16px;
+        gap: 10px;
+    }
+
+    #mse-pe-mTitle {
+        font-size: 16px;
+    }
+
+    #mse-pe-overlay .btn-enroll,
+    #mse-pe-overlay .btn-reenroll,
+    #mse-pe-overlay .btn-unenroll,
+    #mse-pe-overlay .btn-disabled {
+        min-height: 40px;
+        touch-action: manipulation;
+    }
+
+    #mse-pe-overlay .mse-pe-add-review-btn {
+        min-height: 30px;
+        padding: 4px 10px;
+        touch-action: manipulation;
+    }
+}
