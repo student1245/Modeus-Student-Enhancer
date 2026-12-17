@@ -3,6 +3,7 @@
 [🇷🇺 Русский](readme.md) | 🇬🇧 English
 
 [![Latest Release](https://img.shields.io/github/v/release/student1245/Modeus-Student-Enhancer?label=version&color=16a34a)](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest)
+[![Firefox Add-on](https://img.shields.io/amo/v/modeus-student-enhancer?label=firefox&color=FF7139&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/)
 ![Chromium](https://img.shields.io/badge/Chromium-Chrome%20%7C%20Edge%20%7C%20Yandex%20%7C%20Opera%20%7C%20Brave-4285F4?logo=googlechrome&logoColor=white)
 ![Platform](https://img.shields.io/badge/platform-UTMN%20Modeus-orange.svg)
 ![Manifest](https://img.shields.io/badge/manifest-v3-green.svg)
@@ -36,7 +37,17 @@ This is a free browser extension that fixes all of that — and adds some useful
 
 ## How to install
 
-The extension works in any popular desktop browser (**Yandex Browser, Google Chrome, Edge, Opera, Brave**). It's not in the extension store yet, so installation is manual — just a couple of clicks:
+[![Get the Add-on on Mozilla Add-ons](https://img.shields.io/badge/Get%20the%20Add--on-Firefox%20Add--ons-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/)
+[![Download ZIP from GitHub Releases](https://img.shields.io/badge/Download%20ZIP-Chrome%20%7C%20Yandex%20%7C%20Edge-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest)
+
+The extension works in any popular desktop browser (**Firefox, Yandex Browser, Google Chrome, Edge, Opera, Brave, Vivaldi**):
+
+### Firefox (Desktop) — 1-click install from AMO
+1. Install the add-on from [**Mozilla Add-ons (AMO)**](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/) (updates automatically).
+2. Open [Modeus](https://utmn.modeus.org/schedule-calendar/) and allow domain access when Firefox prompts (or click the extension icon to grant access).
+
+### Chrome, Yandex, Edge, Opera, Brave, Vivaldi — manual ZIP install
+It's not in the Chrome/Edge stores yet, so installation is manual — just a couple of clicks:
 
 1. Download the archive from the [latest release](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest) page (scroll down to the Assets section and click the .zip file).
 2. **Unpack the archive** to any convenient folder on your computer (e.g., Documents).
@@ -58,7 +69,7 @@ The extension works in any popular desktop browser (**Yandex Browser, Google Chr
 | Opera | `opera://extensions` | ✅ |
 | Brave | `brave://extensions` | ✅ |
 | Vivaldi | `vivaldi://extensions` | ✅ |
-| Firefox | — | ❌ not supported |
+| Firefox (Desktop) | [Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/) | ✅ (auto-updates) |
 | Safari | — | ❌ not supported |
 | Mobile browsers (Android / iOS) | — | ❌ not supported |
 
@@ -75,7 +86,7 @@ The extension works in any popular desktop browser (**Yandex Browser, Google Chr
 - **Why don't submitted reviews appear immediately, and what stops spam?** All submissions enter a private pre-moderation queue rather than going live immediately. Tracker-free bot checks, duplicate cooldowns (`60s` between reviews / `6h` per teacher), server burst quarantine, and manual filtering remove spam and profanity before publication.
 - **Will I lose my typed review if the internet drops?** No: on network loss or timeout, the modal stays open, your draft remains intact, and no cooldown lock is recorded — you can simply retry once you are back online.
 - **Where are the "Remember me" password and my friends list stored?** Strictly locally on your device in browser storage. The password is only used on the official UTMN SSO login page and is wiped if you disable the toggle or encounter a login error.
-- **How do I update the extension when a new version comes out?** An update banner will appear at the top of the schedule. Download the new archive from Releases, replace the files in the same extension folder (your settings and friends list stay intact), and click the reload button (**↻**) on your browser's extensions page.
+- **How do I update the extension when a new version comes out?** In **Firefox**, updates are delivered automatically via Mozilla Add-ons. In **Chrome / Yandex / Edge / Opera / Brave**, an update banner will appear at the top of the schedule: download the new archive from Releases, replace the files in the same extension folder (your settings and friends list stay intact), and click the reload button (**↻**) on your browser's extensions page.
 - **Is this an official university project?** No. MSE is an independent student initiative, not affiliated with UTMN or Modeus.
 
 ---

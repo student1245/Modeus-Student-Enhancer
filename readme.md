@@ -3,6 +3,7 @@
 🇷🇺 Русский | [🇬🇧 English](README_EN.md)
 
 [![Latest Release](https://img.shields.io/github/v/release/student1245/Modeus-Student-Enhancer?label=version&color=16a34a)](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest)
+[![Firefox Add-on](https://img.shields.io/amo/v/modeus-student-enhancer?label=firefox&color=FF7139&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/)
 ![Chromium](https://img.shields.io/badge/Chromium-Chrome%20%7C%20Edge%20%7C%20Яндекс%20%7C%20Opera%20%7C%20Brave-4285F4?logo=googlechrome&logoColor=white) 
 ![Platform](https://img.shields.io/badge/platform-UTMN%20Modeus-orange.svg)
 ![Manifest](https://img.shields.io/badge/manifest-v3-green.svg)
@@ -34,7 +35,16 @@
 
 ## Как установить
 
-Расширение работает в любом популярном браузере на ПК (**Яндекс Браузер, Google Chrome, Edge, Opera, Brave**). Пока его нет в магазине расширений, оно устанавливается вручную в пару кликов:
+[![Установить в Firefox Add-ons](https://img.shields.io/badge/%D0%A3%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C%20%D0%B2-Firefox%20Add--ons-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/)
+[![Скачать архив с GitHub Releases](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B0%D1%80%D1%85%D0%B8%D0%B2-Chrome%20%7C%20%D0%AF%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%20%7C%20Edge-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest)
+
+Расширение работает в любом популярном браузере на ПК (**Firefox, Яндекс Браузер, Google Chrome, Edge, Opera, Brave, Vivaldi**):
+
+### Firefox (ПК) — в 1 клик из магазина
+Установите расширение со страницы [**Mozilla Add-ons (AMO)**](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/) (обновляется автоматически).
+
+### Chrome, Яндекс, Edge, Opera, Brave, Vivaldi — вручную из архива
+Пока расширения нет в магазинах Chrome/Edge, оно устанавливается вручную в пару кликов:
 
 1. Скачайте архив из раздела [последнего релиза](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest) (прокрутите вниз до блока Assets и нажмите на .zip архив).
 2. **Распакуйте архив** в любую удобную папку на компьютере (например, в «Документы»).
@@ -56,7 +66,7 @@
 | Opera | `opera://extensions` | ✅ |
 | Brave | `brave://extensions` | ✅ |
 | Vivaldi | `vivaldi://extensions` | ✅ |
-| Firefox | — | ❌ не поддерживается |
+| Firefox | [Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/) | ✅ (автообновление) |
 | Safari | — | ❌ не поддерживается |
 | Браузеры на телефоне (Android / iOS) | — | ❌ не поддерживается |
 
@@ -74,7 +84,7 @@
 - **Почему мой отзыв появляется не сразу и как отсеиваются накрутки?** Все отзывы сначала попадают в закрытую очередь проверки, а не напрямую в базу. Внутри работают защита от ботов без капчи, пауза от случайных дублей (`60 сек` между отправками и `6 часов` на одного преподавателя), серверный карантин при резких всплесках и ручная премодерация мата/флуда.
 - **Пропадёт ли текст, если при отправке оборвётся интернет?** Нет: при пропаже сети или таймауте окно отзыва не закроется, текст сохранится, а лимит ожидания не включится — сможете нажать отправку ещё раз, когда связь вернётся.
 - **Где хранятся пароль для «Запомнить меня» и список друзей?** Строго у вас на устройстве (в локальном хранилище браузера). Пароль подставляется только на официальной странице входа ТюмГУ и автоматически стирается при отключении функции или ошибке входа.
-- **Как обновлять расширение при выходе новой версии?** При выходе обновления вверху расписания появится плашка с версией: скачайте свежий архив из Releases, замените файлы в папке расширения (саму папку переименовывать не нужно, друзья и настройки сохранятся) и нажмите **↻** у расширения на странице расширений браузера.
+- **Как обновлять расширение при выходе новой версии?** В **Firefox** обновления скачиваются и ставятся автоматически через Mozilla Add-ons. В **Chrome / Яндекс / Edge / Opera / Brave** при выходе обновления вверху расписания появится плашка с версией: скачайте свежий архив из Releases, замените файлы в папке расширения (саму папку переименовывать не нужно, друзья и настройки сохранятся) и нажмите **↻** у расширения на странице расширений браузера.
 - **Это официальный проект университета?** Нет. MSE — независимая студенческая инициатива, не связанная с ТюмГУ и командой Modeus.
 ---
 
