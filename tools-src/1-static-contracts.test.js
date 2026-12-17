@@ -494,6 +494,20 @@ describe('Шаг 1: Архитектурные контракты, Manifest V3 �
             'release.yml должен содержать шаг автоматической отправки в AMO через web-ext sign --channel=listed'
         );
         assert.ok(
+            releaseYml.includes('!github.event.release.prerelease') && releaseYml.includes("!contains(github.ref_name, '-')"),
+            'release.yml не должен отправлять pre-release/бета-теги в публичный каталог AMO'
+        );
+        assert.ok(
+            releaseYml.includes('workflow_dispatch') && releaseYml.includes('web-ext lint'),
+            'release.yml должен поддерживать тестовый прогон workflow_dispatch с проверкой web-ext lint'
+        );
+        assert.ok(
+            releaseYml.indexOf('Upload Release Asset') !== -1 &&
+            releaseYml.indexOf('Submit Firefox Build to AMO') !== -1 &&
+            releaseYml.indexOf('Upload Release Asset') < releaseYml.indexOf('Submit Firefox Build to AMO'),
+            'release.yml должен загружать Chromium ZIP в GitHub Releases до шага отправки в AMO'
+        );
+        assert.ok(
             releaseYml.includes('delete chromium.browser_specific_settings') && releaseYml.includes('firefox.background'),
             'release.yml должен адаптировать background и поля манифеста отдельно для Chromium-архива и AMO-пакета'
         );

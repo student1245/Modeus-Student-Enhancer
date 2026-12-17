@@ -3,6 +3,7 @@ name: Package Extension Release
 on:
   release:
     types: [published]
+  workflow_dispatch: {}
 
 jobs:
   package:
@@ -43,7 +44,53 @@ jobs:
 
           (cd /tmp/mse-chromium-pkg && zip -r "$GITHUB_WORKSPACE/Modeus-Student-Enhancer-${{ github.ref_name }}.zip" .)
 
-      - name: Submit Firefox Build to AMO (if configured)
+      - name: Lint Firefox Build with Mozilla web-ext
+        run: npx --yes web-ext lint --source-dir /tmp/mse-amo-src
+
+      - name: Upload Chromium Test Artifact (Dry-Run)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: chromium-package
+          path: Modeus-Student-Enhancer-${{ github.ref_name }}.zip
+          retention-days: 7
+
+      - name: Upload Firefox AMO Test Artifact (Dry-Run)
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: firefox-amo-package
+          path: /tmp/mse-amo-src
+          retention-days: 7
+
+      - name: Dry-Run Summary
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -n "$AMO_JWT_ISSUER" ] && [ -n "$AMO_JWT_SECRET" ]; then
+            AMO_KEYS="настроены (готово к автоотправке)"
+          else
+            AMO_KEYS="НЕ заданы (нужно добавить AMO_JWT_ISSUER и AMO_JWT_SECRET)"
+          fi
+          {
+            echo '### Тестовый прогон релиза (Dry-Run)'
+            echo "- Ветка/тег: \`$REF_NAME\`"
+            echo '- Проверка `web-ext lint`: успешно'
+            echo "- Секреты AMO: $AMO_KEYS"
+            echo '- Отправка в GitHub Releases и AMO пропущена (режим `workflow_dispatch`).'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Release Asset
+        if: ${{ github.event_name == 'release' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Modeus-Student-Enhancer-${{ github.ref_name }}.zip
+
+      - name: Submit Firefox Build to AMO (stable releases only)
+        if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !contains(github.ref_name, '-') }}
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
@@ -55,12 +102,8 @@ jobs:
           mkdir -p /tmp/mse-amo-out
           npx --yes web-ext sign \
             --channel=listed \
+            --approval-timeout=0 \
             --source-dir /tmp/mse-amo-src \
             --artifacts-dir /tmp/mse-amo-out \
             --api-key "$AMO_JWT_ISSUER" \
             --api-secret "$AMO_JWT_SECRET"
-
-      - name: Upload Release Asset
-        uses: softprops/action-gh-release@v2
-        with:
-          files: Modeus-Student-Enhancer-${{ github.ref_name }}.zip
