@@ -321,6 +321,56 @@
 .mse-sso-notice-body {
   flex-grow: 1;
 }
+#mse-remember-container,
+.mse-sso-warn,
+.mse-sso-notice {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 520px) {
+  html,
+  body,
+  #fullPage,
+  #brandingWrapper,
+  #contentWrapper,
+  #content,
+  #header,
+  #workArea,
+  #loginArea,
+  #loginForm,
+  #formsAuthenticationArea,
+  #userNameArea,
+  #passwordArea,
+  #kmsiArea,
+  #submissionArea,
+  #footer,
+  .groupMargin,
+  #userNameInput,
+  #passwordInput,
+  #submitButton {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  #content {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+  #header img,
+  #branding img {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+  .mse-remember-checkbox {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+  }
+  .mse-remember-label {
+    line-height: 1.35;
+  }
+}
 `;
         (document.head || document.documentElement).appendChild(style);
     }
