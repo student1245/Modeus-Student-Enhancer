@@ -1874,57 +1874,74 @@
         }
     };
 
+    const replaceBuildingCodesInElement = (el) => {
+        if (!el || el.getAttribute('data-enhanced-building') === 'true') return false;
+
+        if (el.children.length === 0) {
+            const match = el.textContent.match(REGEX_BUILDING_CODE);
+            if (match && buildingMap[match[1]]) {
+                el.textContent = el.textContent.replace(match[0], buildingMap[match[1]]);
+                el.setAttribute('data-enhanced-building', 'true');
+                return true;
+            }
+            return false;
+        }
+
+        let replaced = false;
+        for (const node of Array.from(el.childNodes)) {
+            if (node.nodeType !== Node.TEXT_NODE) continue;
+            const match = node.textContent.match(REGEX_BUILDING_CODE);
+            if (match && buildingMap[match[1]]) {
+                node.textContent = node.textContent.replace(match[0], buildingMap[match[1]]);
+                replaced = true;
+            }
+        }
+        if (replaced) {
+            el.setAttribute('data-enhanced-building', 'true');
+        }
+        return replaced;
+    };
+
     const enhanceBuildingNames = () => {
         if (Object.keys(buildingMap).length === 0) return;
 
-        qsa('.fc-time small.text-muted:not([data-enhanced-building])').forEach(el => {
-            const match = el.textContent.match(REGEX_BUILDING_CODE);
-            if (match) {
-                const code = match[1];
-                if (buildingMap[code]) {
-                    el.textContent = el.textContent.replace(match[0], buildingMap[code]);
-                    el.setAttribute('data-enhanced-building', 'true');
-                }
-            }
-        });
+        qsa('.fc-time small.text-muted:not([data-enhanced-building])').forEach(replaceBuildingCodesInElement);
 
-        // Помечаем обработанные карточки расписания, чтобы не выполнять повторные проверки
+        // Помечаем обработанные карточки расписания (десктоп и мобильные), чтобы не выполнять повторные проверки
         qsa('.fc-time-grid-event:not([data-mse-buildings-enhanced="1"])').forEach(card => {
+            card.setAttribute('data-mse-buildings-enhanced', '1');
+        });
+        qsa('mds-schedule-calendar-mobile-event:not([data-mse-buildings-enhanced="1"])').forEach(card => {
             card.setAttribute('data-mse-buildings-enhanced', '1');
         });
 
         qsa('ngb-popover-window p:not([data-enhanced-building])').forEach(el => {
             if (el.textContent.includes('Корпус-')) {
-                const match = el.textContent.match(REGEX_BUILDING_CODE);
-                if (match) {
-                    const code = match[1];
-                    if (buildingMap[code]) {
-                        el.textContent = el.textContent.replace(match[0], buildingMap[code]);
-                        el.setAttribute('data-enhanced-building', 'true');
-                    }
-                }
+                replaceBuildingCodesInElement(el);
             }
         });
 
         const sidebarLocationHeader = qs('.location-info__header-text:not([data-enhanced-building])');
         if (sidebarLocationHeader) {
             const match = sidebarLocationHeader.textContent.match(REGEX_BUILDING_CODE);
-            if (match) {
-                const code = match[1];
-                if (buildingMap[code]) {
-                    sidebarLocationHeader.textContent = sidebarLocationHeader.textContent.replace(match[0], buildingMap[code]);
-                    sidebarLocationHeader.setAttribute('data-enhanced-building', 'true');
+            if (match && buildingMap[match[1]]) {
+                sidebarLocationHeader.textContent = sidebarLocationHeader.textContent.replace(match[0], buildingMap[match[1]]);
+                sidebarLocationHeader.setAttribute('data-enhanced-building', 'true');
 
-                    const buildingFieldLabel = Array.from(qsa('.param-name')).find(el => el.textContent.trim() === 'ЗДАНИЕ');
-                    if (buildingFieldLabel) {
-                        const buildingFieldValue = buildingFieldLabel.nextElementSibling;
-                        if (buildingFieldValue) {
-                            buildingFieldValue.textContent = buildingMap[code];
-                        }
-                    }
+                const buildingFieldLabel = Array.from(qsa('.param-name')).find(el => el.textContent.trim() === 'ЗДАНИЕ');
+                if (buildingFieldLabel?.nextElementSibling) {
+                    buildingFieldLabel.nextElementSibling.textContent = buildingMap[match[1]];
                 }
             }
         }
+
+        // Мобильный вид расписания и детальная карточка события (аккордеон)
+        [
+            'mds-schedule-calendar-mobile-event .event-location:not([data-enhanced-building])',
+            'mds-schedule-calendar-event-card .p-accordion-header .subtext:not([data-enhanced-building])',
+            'mds-schedule-calendar-event-card a.building:not([data-enhanced-building])',
+            'mds-schedule-calendar-event-card li p.field-value:not([data-enhanced-building])'
+        ].forEach(selector => qsa(selector).forEach(replaceBuildingCodesInElement));
     };
 
     const closeSelectedStudentsDropdown = () => {
@@ -2213,10 +2230,20 @@
             if (cached?.fullDisplayName) return cached.fullDisplayName;
             if (cached?.name) return cached.name;
         }
-        const card = anchorEl?.closest?.('.event-card-container');
+        const mobileCard = anchorEl?.closest?.('mds-schedule-calendar-mobile-event');
+        if (mobileCard) {
+            const course = mobileCard.querySelector('.event-course-unit')?.textContent?.trim();
+            const eventTitle = mobileCard.querySelector('.event-name')?.textContent?.trim();
+            return course || (eventTitle ? eventTitle.replace(/\s+/g, ' ') : '');
+        }
+        const card = anchorEl?.closest?.('.event-card-container') || anchorEl?.closest?.('mds-schedule-calendar-event-card');
         if (!card) return '';
-        const titleEl = card.querySelector('.event-name') || card.querySelector('.event-card-header__title') || card.querySelector('h1') || card.querySelector('h2') || card.querySelector('h3');
-        return titleEl ? String(titleEl.textContent || '').trim().replace(/\s+/g, ' ') : '';
+        const courseLink = card.querySelector('.course-unit a');
+        const titleEl = card.querySelector('.event-name a') || card.querySelector('.event-name') || card.querySelector('.event-card-header__title') || card.querySelector('h1, h2, h3');
+        const courseText = courseLink ? String(courseLink.textContent || '').trim().replace(/\s+/g, ' ') : '';
+        const titleText = titleEl ? String(titleEl.textContent || '').trim().replace(/\s+/g, ' ') : '';
+        if (courseText && titleText) return `${courseText} / ${titleText}`;
+        return courseText || titleText;
     };
 
     const hasActiveTextSelection = () =>
@@ -2301,27 +2328,88 @@
         });
     };
 
+    const applyTeacherEnhancementToElement = (el, rawFio, { allowEmptyChip = true } = {}) => {
+        if (!el || el.getAttribute('data-enhanced-teacher') === 'true') return;
+        const displayFio = sharedUtils?.normalizeDisplayFio
+            ? sharedUtils.normalizeDisplayFio(el.dataset?.mseTeacherFio || rawFio || el.textContent)
+            : String(el.dataset?.mseTeacherFio || rawFio || el.textContent || '').trim().replace(/\s+/g, ' ');
+        if (!displayFio) return;
+
+        el.dataset.mseTeacherFio = displayFio;
+        const teacherKey = normalizeName(displayFio);
+        const hasReview = teacherReviews.has(teacherKey);
+        const canSubmitEmpty = allowEmptyChip && !hasReview &&
+            Boolean(sharedUtils?.isValidTeacherFioFormat ? sharedUtils.isValidTeacherFioFormat(displayFio) : displayFio.split(' ').length >= 2);
+
+        if (canSubmitEmpty) {
+            bindEmptyTeacherReviewChip(el, displayFio, teacherKey);
+        } else if (hasReview) {
+            bindExistingTeacherReviewHandlers(el, teacherKey);
+        }
+
+        bindTeacherHoverHandlers(el, teacherKey);
+        el.setAttribute('data-enhanced-teacher', 'true');
+    };
+
+    const buildWrappedTeacherFragment = (rawText, { allowEmptyChip = true } = {}) => {
+        const fragment = document.createDocumentFragment();
+        const createdSpans = [];
+        rawText.split(',').forEach((part, index) => {
+            if (index > 0) fragment.appendChild(document.createTextNode(', '));
+            const cleaned = part.trim().replace(/\s+/g, ' ');
+            if (!cleaned) return;
+            const span = document.createElement('span');
+            span.className = 'mse-mobile-teacher-name';
+            span.textContent = cleaned;
+            fragment.appendChild(span);
+            createdSpans.push({ span, cleaned });
+        });
+        createdSpans.forEach(({ span, cleaned }) => {
+            applyTeacherEnhancementToElement(span, cleaned, { allowEmptyChip });
+        });
+        return fragment;
+    };
+
+    const wrapMobileTeacherContainer = (containerEl, { allowEmptyChip = true, skipSelector = '' } = {}) => {
+        if (!containerEl || containerEl.getAttribute('data-enhanced-teacher') === 'true') return;
+
+        const textNodes = Array.from(containerEl.childNodes).filter(n => n.nodeType === Node.TEXT_NODE);
+        if (textNodes.length > 0) {
+            textNodes.forEach(node => {
+                if (skipSelector && node.nodeType === Node.ELEMENT_NODE && node.matches?.(skipSelector)) return;
+                if (!node.textContent.trim()) return;
+                node.replaceWith(buildWrappedTeacherFragment(node.textContent, { allowEmptyChip }));
+            });
+        } else if (containerEl.children.length === 0 && containerEl.textContent.trim()) {
+            const rawText = containerEl.textContent;
+            containerEl.textContent = '';
+            containerEl.appendChild(buildWrappedTeacherFragment(rawText, { allowEmptyChip }));
+        }
+
+        containerEl.setAttribute('data-enhanced-teacher', 'true');
+    };
+
     const enhanceTeacherTooltips = () => {
         qsa('.teachers-list li > div:not(.title) div:not([data-enhanced-teacher])').forEach(div => {
-            const displayFio = sharedUtils?.normalizeDisplayFio
-                ? sharedUtils.normalizeDisplayFio(div.dataset.mseTeacherFio || div.textContent)
-                : String(div.dataset.mseTeacherFio || div.textContent || '').trim().replace(/\s+/g, ' ');
-            if (!displayFio) return;
+            applyTeacherEnhancementToElement(div, div.textContent, { allowEmptyChip: true });
+        });
 
-            div.dataset.mseTeacherFio = displayFio;
-            const teacherKey = normalizeName(displayFio);
-            const hasReview = teacherReviews.has(teacherKey);
-            const canSubmitEmpty = !hasReview &&
-                Boolean(sharedUtils?.isValidTeacherFioFormat ? sharedUtils.isValidTeacherFioFormat(displayFio) : displayFio.split(' ').length >= 2);
+        // Мобильная карточка события: блок «Общие сведения» и список преподавателей в «Команда»
+        qsa('mds-schedule-calendar-event-card .event-teachers:not([data-enhanced-teacher])').forEach(el => {
+            wrapMobileTeacherContainer(el, { allowEmptyChip: true, skipSelector: '.field-label' });
+        });
 
-            if (canSubmitEmpty) {
-                bindEmptyTeacherReviewChip(div, displayFio, teacherKey);
-            } else if (hasReview) {
-                bindExistingTeacherReviewHandlers(div, teacherKey);
-            }
+        qsa('mds-schedule-calendar-event-card .p-accordion-content li').forEach(li => {
+            const labelText = qs('p.field-label', li)?.textContent?.trim() || '';
+            if (!labelText.startsWith('Преподаватели')) return;
+            qsa('.field-value p.italic:not([data-enhanced-teacher])', li).forEach(p => {
+                applyTeacherEnhancementToElement(p, p.textContent, { allowEmptyChip: true });
+            });
+        });
 
-            bindTeacherHoverHandlers(div, teacherKey);
-            div.setAttribute('data-enhanced-teacher', 'true');
+        // Компактная карточка в списке мобильного расписания: тап показывает сохранённый отзыв, не раздувая карточки чипами
+        qsa('mds-schedule-calendar-mobile-event .event-teachers:not([data-enhanced-teacher])').forEach(el => {
+            wrapMobileTeacherContainer(el, { allowEmptyChip: false });
         });
     };
 
@@ -6272,7 +6360,7 @@
         }
     };
 
-    const hasAddedEventMatching = (mutations, eventElementPredicate, nestedSelector) => {
+    const hasAddedEventMatching = (mutations, desktopPredicate, desktopSelector, mobilePredicate, mobileSelector) => {
         if (!mutations) return false;
         for (const mutation of mutations) {
             const addedNodes = mutation.addedNodes;
@@ -6280,8 +6368,11 @@
             for (const node of addedNodes) {
                 if (!node || node.nodeType !== Node.ELEMENT_NODE) continue;
                 if (node.classList?.contains('fc-time-grid-event')) {
-                    if (eventElementPredicate(node)) return true;
-                } else if (typeof node.querySelector === 'function' && node.querySelector(nestedSelector)) {
+                    if (desktopPredicate(node)) return true;
+                } else if (node.tagName === 'MDS-SCHEDULE-CALENDAR-MOBILE-EVENT') {
+                    if (mobilePredicate(node)) return true;
+                } else if (typeof node.querySelector === 'function' &&
+                    (node.querySelector(desktopSelector) || node.querySelector(mobileSelector))) {
                     return true;
                 }
             }
@@ -6349,7 +6440,8 @@
     };
 
     checkReadyTimer = setInterval(() => {
-        if (qs('.main-calendar-form') && qs('modeus-main-menu')) {
+        const hasCalendarRoot = Boolean(qs('.main-calendar-form') || qs('mds-schedule-calendar-mobile'));
+        if (hasCalendarRoot && qs('modeus-main-menu')) {
             clearInterval(checkReadyTimer);
             checkReadyTimer = null;
             setupUI();

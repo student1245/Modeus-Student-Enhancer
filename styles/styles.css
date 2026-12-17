@@ -2987,6 +2987,23 @@ body.mse-active {
         }
     }
 
+    .mse-mobile-teacher-name.mse-teacher-has-review {
+        display: inline-block;
+        color: #1d4ed8;
+        text-decoration: underline dotted rgba(37, 99, 235, 0.55);
+        text-underline-offset: 3px;
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+
+    .mse-mobile-teacher-name.mse-teacher-empty {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        touch-action: manipulation;
+    }
+
     @supports (scrollbar-width: thin) and (-moz-appearance: none) {
         .selected-dropdown,
         #selected-students-container,
