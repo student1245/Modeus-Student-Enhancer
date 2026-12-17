@@ -546,6 +546,7 @@
     let activeSuggestionIndex = -1;
     const attendeesMemoryCache = new Map();
     const weekEventsCache = new Map();
+    const mobileMonthWeekPrefetchInFlight = new Set();
     let lastActiveCalendarPersonId = null;
     let latestKnownUpdate = null;
     let nativePopoverObserver = null;
@@ -2095,6 +2096,7 @@
 
         attendeesMemoryCache.clear();
         weekEventsCache.clear();
+        mobileMonthWeekPrefetchInFlight.clear();
         eventCache.clear();
         uniqueStudents.clear();
         lastSearchResults.clear();
@@ -2678,7 +2680,13 @@
 
     const clearMobileCardHighlight = (mobileCard) => {
         const box = qs('.event', mobileCard) || mobileCard;
-        box.classList.remove('search-highlight', 'search-fade');
+        box.classList.remove(
+            'search-highlight',
+            'search-fade',
+            'mse-match-join-prev',
+            'mse-match-join-next',
+            'mse-match-join-header'
+        );
         box.querySelectorAll(`.${CLASS_MOBILE_MATCH_BADGE}`).forEach(el => el.remove());
     };
 
@@ -2913,6 +2921,170 @@
         observedCalendarTarget = null;
     };
 
+    const MOBILE_MONTH_NAMES_RU = {
+        'январь': 0, 'февраль': 1, 'март': 2, 'апрель': 3,
+        'май': 4, 'июнь': 5, 'июль': 6, 'август': 7,
+        'сентябрь': 8, 'октябрь': 9, 'ноябрь': 10, 'декабрь': 11
+    };
+
+    const parseMobileCalendarTitle = (titleText) => {
+        const normalized = String(titleText || '').trim().toLowerCase();
+        const match = normalized.match(/([а-яё]+)\s+(\d{4})/i);
+        if (!match) return null;
+        const monthIndex = MOBILE_MONTH_NAMES_RU[match[1]];
+        const year = Number(match[2]);
+        if (typeof monthIndex !== 'number' || !Number.isInteger(year)) return null;
+        return { year, monthIndex };
+    };
+
+    const getMobileWeekMondayYmd = (weekEl, titleInfo, weekIndex) => {
+        if (!weekEl || !titleInfo) return null;
+        const rangeMatch = weekEl.textContent.replace(/\s+/g, ' ').match(/(\d{1,2})\s*[-–]\s*(\d{1,2})/);
+        if (!rangeMatch) return null;
+        const startDay = Number(rangeMatch[1]);
+        const endDay = Number(rangeMatch[2]);
+        let startYear = titleInfo.year;
+        let startMonth = titleInfo.monthIndex;
+
+        if (startDay > endDay && weekIndex === 0) {
+            startMonth -= 1;
+            if (startMonth < 0) {
+                startMonth = 11;
+                startYear -= 1;
+            }
+        }
+        const mm = String(startMonth + 1).padStart(2, '0');
+        const dd = String(startDay).padStart(2, '0');
+        return parseWeekRangeFromDateString(`${startYear}-${mm}-${dd}`)?.mondayYmd || null;
+    };
+
+    const doesWeekEventsHaveMatch = (eventsData, normalizedSelected) => {
+        const events = eventsData?._embedded?.events || [];
+        for (const ev of events) {
+            const attendees = attendeesMemoryCache.get(ev.id);
+            if (!attendees) continue;
+            for (const att of attendees) {
+                if (att.roleId === 'STUDENT' && normalizedSelected.has(normalizeName(att.fullName))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    const prefetchSingleMonthWeek = async ({ mondayYmd, weekRange }, token, activePersonId) => {
+        if (selectedStudents.size === 0 || mobileMonthWeekPrefetchInFlight.has(mondayYmd)) return false;
+        mobileMonthWeekPrefetchInFlight.add(mondayYmd);
+        try {
+            const weekKey = `${activePersonId}_${mondayYmd}`;
+            let eventsData = getWeekEventsFromCache(weekKey);
+            let loadedAny = false;
+            if (!eventsData) {
+                const res = await fetch(API_CALENDAR_SEARCH, {
+                    method: 'POST',
+                    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+                    body: JSON.stringify({ size: 500, timeMin: weekRange.timeMin, timeMax: weekRange.timeMax, attendeePersonId: [activePersonId] })
+                });
+                if (!res.ok) return false;
+                eventsData = await res.json();
+                saveWeekEventsToCache(weekKey, eventsData);
+                loadedAny = true;
+            }
+            const missingAttEvents = (eventsData._embedded?.events || []).filter(ev => !attendeesMemoryCache.has(ev.id));
+            if (missingAttEvents.length > 0) {
+                const tasks = missingAttEvents.map(ev => async () => {
+                    const att = await fetchEventAttendees(ev.id, token);
+                    if (att !== null) attendeesMemoryCache.set(ev.id, att);
+                });
+                await runWithConcurrency(tasks, CALENDAR_ATTENDEES_CONCURRENCY);
+                loadedAny = true;
+            }
+            return loadedAny;
+        } catch {
+            return false;
+        } finally {
+            mobileMonthWeekPrefetchInFlight.delete(mondayYmd);
+        }
+    };
+
+    const prefetchMobileMonthWeeks = async (missingWeeks, token, activePersonId) => {
+        if (!token || !activePersonId || missingWeeks.length === 0) return;
+        let loadedAny = false;
+        for (const weekSpec of missingWeeks) {
+            if (await prefetchSingleMonthWeek(weekSpec, token, activePersonId)) {
+                loadedAny = true;
+            }
+        }
+        if (loadedAny && selectedStudents.size > 0) {
+            updateMobileWeeksAndDaysHighlights(new Set([...selectedStudents].map(normalizeName)));
+        }
+    };
+
+    const joinAdjacentMobileMatchCards = () => {
+        qsa('mds-schedule-calendar-mobile-event-list').forEach(listEl => {
+            const cards = qsa('mds-schedule-calendar-mobile-event', listEl);
+            const boxes = cards.map(card => qs('.event', card) || card);
+            const accordionTab = listEl.closest?.('.p-accordion-tab');
+            const inMatchedDay = Boolean(accordionTab && accordionTab.classList.contains('mse-day-has-match'));
+
+            boxes.forEach((box, idx) => {
+                box.classList.remove('mse-match-join-prev', 'mse-match-join-next', 'mse-match-join-header');
+                if (!box.classList.contains('search-highlight')) return;
+
+                const prevMatched = idx > 0 && boxes[idx - 1].classList.contains('search-highlight');
+                const nextMatched = idx + 1 < boxes.length && boxes[idx + 1].classList.contains('search-highlight');
+                if (idx === 0 && inMatchedDay) box.classList.add('mse-match-join-header');
+                if (prevMatched) box.classList.add('mse-match-join-prev');
+                if (nextMatched) box.classList.add('mse-match-join-next');
+            });
+        });
+    };
+
+    const markMobileDayAccordions = () => {
+        let currentWeekHasDomMatch = false;
+        qsa('mds-schedule-calendar-mobile-month .p-accordion-tab').forEach(tabEl => {
+            const hasMatch = Boolean(qs('.event.search-highlight', tabEl));
+            tabEl.classList.toggle('mse-day-has-match', hasMatch);
+            if (hasMatch) currentWeekHasDomMatch = true;
+        });
+        return currentWeekHasDomMatch;
+    };
+
+    const updateMobileWeeksAndDaysHighlights = (normalizedSelected) => {
+        const currentWeekHasDomMatch = markMobileDayAccordions();
+        joinAdjacentMobileMatchCards();
+
+        const monthRoot = qs('mds-schedule-calendar-mobile-month');
+        if (!monthRoot) return;
+
+        const titleInfo = parseMobileCalendarTitle(qs('mds-schedule-calendar-mobile .calendar-title')?.textContent);
+        const token = sessionStorage.getItem('id_token');
+        const myId = getMyPersonId();
+        const activePersonId = myId ? getActiveCalendarPersonId(myId) : null;
+
+        const missingWeeks = [];
+        qsa('.calendar-content .week', monthRoot).forEach((weekEl, idx) => {
+            const mondayYmd = getMobileWeekMondayYmd(weekEl, titleInfo, idx);
+            const weekRange = mondayYmd ? parseWeekRangeFromDateString(mondayYmd) : null;
+            const cacheKey = (activePersonId && mondayYmd) ? `${activePersonId}_${mondayYmd}` : null;
+            const cachedEvents = cacheKey ? getWeekEventsFromCache(cacheKey) : null;
+
+            let hasMatch = weekEl.classList.contains('week-selected') && currentWeekHasDomMatch;
+            if (!hasMatch && cachedEvents) {
+                hasMatch = doesWeekEventsHaveMatch(cachedEvents, normalizedSelected);
+            }
+            weekEl.classList.toggle('mse-week-has-match', Boolean(hasMatch));
+
+            if (!cachedEvents && token && activePersonId && weekRange && !mobileMonthWeekPrefetchInFlight.has(mondayYmd)) {
+                missingWeeks.push({ mondayYmd, weekRange });
+            }
+        });
+
+        if (missingWeeks.length > 0 && missingWeeks.length <= 6) {
+            prefetchMobileMonthWeeks(missingWeeks, token, activePersonId);
+        }
+    };
+
     const highlightEventsForStudents = () => {
         const isFilteringActive = selectedStudents.size > 0;
         document.body.classList.toggle(CLASS_MSE_SEARCH_FILTERING_ACTIVE, isFilteringActive);
@@ -2925,6 +3097,7 @@
         const normalizedSelected = new Set([...selectedStudents].map(normalizeName));
         qsa('.fc-time-grid-event').forEach(card => highlightSingleCard(card, normalizedSelected));
         qsa('mds-schedule-calendar-mobile-event').forEach(card => highlightSingleMobileCard(card, normalizedSelected));
+        updateMobileWeeksAndDaysHighlights(normalizedSelected);
     };
 
     const clearHighlight = () => {
@@ -2932,6 +3105,8 @@
         qs('button.filter-button')?.classList.remove('mse-mobile-filter-active');
         qsa('.fc-time-grid-event').forEach(clearCardHighlight);
         qsa('mds-schedule-calendar-mobile-event').forEach(clearMobileCardHighlight);
+        qsa('mds-schedule-calendar-mobile-month .mse-day-has-match').forEach(el => el.classList.remove('mse-day-has-match'));
+        qsa('mds-schedule-calendar-mobile-month .mse-week-has-match').forEach(el => el.classList.remove('mse-week-has-match'));
         updateAttendeeSelectionHighlights();
     };
 
@@ -3624,12 +3799,12 @@
     const ensureMobileFilterPanel = () => {
         const filterBlock = qs('mds-schedule-calendar-mobile-filter .filter-block');
         if (!filterBlock) return;
+        const form = qs('form', filterBlock);
         let panel = qs(`#${ID_MOBILE_FILTER_PANEL}`, filterBlock);
         if (!panel) {
             panel = document.createElement('div');
             panel.id = ID_MOBILE_FILTER_PANEL;
             panel.innerHTML = buildMobileFilterPanelHtml();
-            const form = qs('form', filterBlock);
             if (form) {
                 form.insertAdjacentElement('afterend', panel);
             } else {
@@ -3639,8 +3814,20 @@
             if (eventCache.size === 0 && !activeLoadDataPromise) {
                 loadAllData();
             }
+        } else if (form && panel.previousElementSibling !== form) {
+            form.insertAdjacentElement('afterend', panel);
         }
         syncMobileFilterPanel();
+    };
+
+    const syncMobileFilterPanelMountBeforePaint = () => {
+        const filterBlock = qs('mds-schedule-calendar-mobile-filter .filter-block');
+        if (!filterBlock) return;
+        const existingPanel = qs(`#${ID_MOBILE_FILTER_PANEL}`, filterBlock);
+        const filterForm = qs('form', filterBlock);
+        if (!existingPanel || (filterForm && existingPanel.previousElementSibling !== filterForm)) {
+            ensureMobileFilterPanel();
+        }
     };
 
     const fetchOrGetCachedWeekEvents = async ({ token, activePersonId, weekRange, statusEl }) => {
@@ -7069,6 +7256,11 @@
                 targetToolbar.appendChild(cachedSearchContainer);
                 updateSearchCompactState();
             }
+        }
+
+        // Синхронная вставка карточки «Общие пары» при открытии мобильных фильтров без дебаунс-задержки
+        if (window.studentEnhancer) {
+            syncMobileFilterPanelMountBeforePaint();
         }
 
         // Синхронная подмена названий корпусов и восстановление подсветки пар строго до Paint-фазы браузера

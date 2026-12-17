@@ -3003,7 +3003,55 @@ body.mse-active {
 
     mds-schedule-calendar-mobile-event .event.search-highlight {
         border: 2px solid #16a34a !important;
-        box-shadow: 0 2px 10px rgba(22, 163, 74, 0.18) !important;
+        background-color: #f0fdf4 !important;
+        box-shadow: 0 2px 10px rgba(22, 163, 74, 0.14) !important;
+        box-sizing: border-box !important;
+    }
+
+    mds-schedule-calendar-mobile-event .event.search-highlight.mse-match-join-prev,
+    mds-schedule-calendar-mobile-event .event.search-highlight.mse-match-join-next,
+    mds-schedule-calendar-mobile-event .event.search-highlight.mse-match-join-header {
+        box-shadow: none !important;
+    }
+
+    mds-schedule-calendar-mobile-event .event.search-highlight.mse-match-join-next {
+        border-bottom: none !important;
+        border-bottom-left-radius: 0 !important;
+        border-bottom-right-radius: 0 !important;
+        margin-bottom: 0 !important;
+    }
+
+    mds-schedule-calendar-mobile-event .event.search-highlight.mse-match-join-prev {
+        border-top: 1px solid #bbf7d0 !important;
+        border-top-left-radius: 0 !important;
+        border-top-right-radius: 0 !important;
+        margin-top: 0 !important;
+    }
+
+    mds-schedule-calendar-mobile-event .event.search-highlight.mse-match-join-header {
+        border-top: none !important;
+        border-top-left-radius: 0 !important;
+        border-top-right-radius: 0 !important;
+        margin-top: 0 !important;
+    }
+
+    mds-schedule-calendar-mobile-month .calendar-content .week.mse-week-has-match {
+        border: 2px solid #16a34a !important;
+        background: #f0fdf4 !important;
+        color: #14532d !important;
+        box-sizing: border-box !important;
+        box-shadow: 0 1px 6px rgba(22, 163, 74, 0.16) !important;
+    }
+
+    mds-schedule-calendar-mobile-month .p-accordion-tab.mse-day-has-match .p-accordion-header-link {
+        background: #f0fdf4 !important;
+        border: 2px solid #16a34a !important;
+        color: #14532d !important;
+        box-sizing: border-box !important;
+    }
+
+    mds-schedule-calendar-mobile-month .p-accordion-tab.p-accordion-tab-active.mse-day-has-match .p-accordion-header-link {
+        border-bottom: 1px solid #bbf7d0 !important;
     }
 
     .mse-event-match-tooltip.mse-mobile-match-badge {
