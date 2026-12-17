@@ -2987,6 +2987,40 @@ body.mse-active {
         }
     }
 
+    /* 10. Мобильные маршруты Modeus (расписание, фильтр общих пар, оценки и выбор ФК) */
+    button.filter-button.mse-mobile-filter-active {
+        border: 1.5px solid #16a34a !important;
+        color: #15803d !important;
+        background: #f0fdf4 !important;
+        border-radius: 6px;
+    }
+
+    body.mse-search-filtering-active mds-schedule-calendar-mobile-event .event:not(.search-highlight),
+    mds-schedule-calendar-mobile-event .event.search-fade {
+        opacity: 0.35 !important;
+        transition: none !important;
+    }
+
+    mds-schedule-calendar-mobile-event .event.search-highlight {
+        border: 2px solid #16a34a !important;
+        box-shadow: 0 2px 10px rgba(22, 163, 74, 0.18) !important;
+    }
+
+    .mse-event-match-tooltip.mse-mobile-match-badge {
+        position: static !important;
+        margin-top: 6px !important;
+        max-width: 100% !important;
+        width: fit-content !important;
+        white-space: normal !important;
+        line-height: 1.35 !important;
+        padding: 3px 8px !important;
+        border-radius: 6px !important;
+        background: #f0fdf4 !important;
+        border: 1px solid rgba(22, 163, 74, 0.35) !important;
+        color: #14532d !important;
+        font-size: 11.5px !important;
+    }
+
     .mse-mobile-teacher-name.mse-teacher-has-review {
         display: inline-block;
         color: #1d4ed8;

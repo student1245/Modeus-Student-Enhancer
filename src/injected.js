@@ -488,6 +488,10 @@
     const ID_FEEDBACK_FOOTER = 'mse-feedback-footer';
     const ID_OPEN_PE_BTN = 'mse-open-pe-btn';
     const ID_SMART_PICKER_BANNER = 'mse-smart-picker-banner';
+    const ID_MOBILE_FILTER_PANEL = 'mse-mobile-filter-panel';
+    const ID_MOBILE_SEARCH_INPUT = 'mse-mobile-search-input';
+    const ID_MOBILE_SUGGESTIONS = 'mse-mobile-suggestions';
+    const CLASS_MOBILE_MATCH_BADGE = 'mse-mobile-match-badge';
     const ID_SPOTLIGHT_OVERLAY = 'mse-spotlight-overlay';
     const ID_SPOTLIGHT_CARD = 'mse-spotlight-card';
     const ID_OPEN_ADD_FRIEND_BTN = 'mse-open-add-friend-guide-btn';
@@ -1486,7 +1490,11 @@
     };
 
     const generateFriendUrl = (personId) => {
-        const url = new URL(window.location.origin + '/schedule-calendar/my');
+        const origin = window.location.origin || new URL(window.location.href).origin;
+        const schedulePath = window.location.pathname.includes('/schedule-calendar/mobile')
+            ? '/schedule-calendar/mobile'
+            : '/schedule-calendar/my';
+        const url = new URL(origin + schedulePath);
         const filter = {
             attendee: [{ key: personId }], courseUnit: [], cycleRealization: [], room: [],
             eventHoldingStatus: [], specialtyCode: [], learningStartYear: [],
@@ -1604,10 +1612,12 @@
     };
 
     const ensureCalendarFiltersOpen = async () => {
-        const filterContainer = qs('mds-schedule-calendar-filter');
-        const isFilterOpen = filterContainer && window.getComputedStyle(filterContainer).display !== 'none' && filterContainer.offsetHeight > 0;
-        if (!isFilterOpen) {
-            const filterBtn = qs('button.btn-filter');
+        const desktopFilter = qs('mds-schedule-calendar-filter');
+        const mobileFilter = qs('mds-schedule-calendar-mobile-filter');
+        const isDesktopOpen = desktopFilter && window.getComputedStyle(desktopFilter).display !== 'none' && desktopFilter.offsetHeight > 0;
+        const isMobileOpen = mobileFilter && window.getComputedStyle(mobileFilter).display !== 'none' && mobileFilter.offsetHeight > 0;
+        if (!isDesktopOpen && !isMobileOpen) {
+            const filterBtn = qs('button.btn-filter') || qs('button.filter-button');
             if (filterBtn) {
                 filterBtn.click();
                 await new Promise(resolve => setTimeout(resolve, DROPDOWN_EXPAND_DELAY_MS));
@@ -1616,7 +1626,12 @@
     };
 
     const findParticipantMultiselect = () => {
-        const elements = qsa('mds-schedule-calendar-filter p-multiselect, form p-multiselect, p-multiselect');
+        const elements = [
+            'mds-schedule-calendar-filter p-multiselect',
+            'mds-schedule-calendar-mobile-filter p-multiselect',
+            'form p-multiselect',
+            'p-multiselect'
+        ].flatMap(sel => qsa(sel));
         return elements.find(ms => {
             const text = (ms.textContent || '').toLowerCase();
             const placeholder = (ms.querySelector('.p-placeholder')?.textContent || '').toLowerCase();
@@ -2029,6 +2044,9 @@
         removeTeacherTooltip();
         qsa('.mse-teacher-add-chip').forEach(el => el.remove());
         qsa('.mse-teacher-empty').forEach(el => el.classList.remove('mse-teacher-empty'));
+        qsa('.mse-teacher-has-review').forEach(el => el.classList.remove('mse-teacher-has-review'));
+        qsa(`.${CLASS_MOBILE_MATCH_BADGE}`).forEach(el => el.remove());
+        qsa('.mse-mobile-filter-active').forEach(el => el.classList.remove('mse-mobile-filter-active'));
         document.body.classList.remove(CLASS_MSE_ACTIVE);
         document.body.classList.remove(CLASS_MSE_SEARCH_FILTERING_ACTIVE);
         qs(`#${ID_SEARCH_CONTAINER}`)?.remove();
@@ -2631,6 +2649,47 @@
         hoveredHighlightedEventId = null;
     };
 
+    const clearMobileCardHighlight = (mobileCard) => {
+        const box = qs('.event', mobileCard) || mobileCard;
+        box.classList.remove('search-highlight', 'search-fade');
+        box.querySelectorAll(`.${CLASS_MOBILE_MATCH_BADGE}`).forEach(el => el.remove());
+    };
+
+    const formatMobileSharedBadgeLabel = (matchedStudents) => {
+        const count = matchedStudents.length;
+        const surnames = matchedStudents.map(extractSurname).join(', ');
+        return count === 1 ? surnames : `${count} · ${surnames}`;
+    };
+
+    const highlightSingleMobileCard = (mobileCard, normalizedSelected) => {
+        const box = qs('.event', mobileCard) || mobileCard;
+        const eventId = mobileCard.getAttribute('data-event-id');
+        const matchedStudents = getMatchedStudentsForEvent(eventId, normalizedSelected);
+
+        if (matchedStudents.length === 0) {
+            if (box.classList.contains('search-fade') && !box.classList.contains('search-highlight')) return;
+            clearMobileCardHighlight(mobileCard);
+            box.classList.add('search-fade');
+            return;
+        }
+
+        box.classList.remove('search-fade');
+        box.classList.add('search-highlight');
+
+        const label = formatMobileSharedBadgeLabel(matchedStudents);
+        const renderKey = `${matchedStudents.join('|')}`;
+        let badge = qs(`.${CLASS_MOBILE_MATCH_BADGE}`, box);
+        if (!badge) {
+            badge = document.createElement('div');
+            badge.className = `mse-event-match-tooltip ${CLASS_MOBILE_MATCH_BADGE}`;
+            box.appendChild(badge);
+        }
+        if (badge.getAttribute('data-mse-render-key') !== renderKey) {
+            badge.setAttribute('data-mse-render-key', renderKey);
+            badge.innerHTML = `${SVG_USERS_BADGE}<span>${escapeHtml(label)}</span>`;
+        }
+    };
+
     const clearCardHighlight = (card) => {
         card.classList.remove('search-highlight', 'search-fade', CLASS_SHORT_CARD, CLASS_TITLE_CLIPPED);
         card.removeAttribute('title');
@@ -2830,6 +2889,7 @@
     const highlightEventsForStudents = () => {
         const isFilteringActive = selectedStudents.size > 0;
         document.body.classList.toggle(CLASS_MSE_SEARCH_FILTERING_ACTIVE, isFilteringActive);
+        qs('button.filter-button')?.classList.toggle('mse-mobile-filter-active', isFilteringActive);
         updateAttendeeSelectionHighlights();
         if (!isFilteringActive) {
             clearHighlight();
@@ -2837,19 +2897,26 @@
         }
         const normalizedSelected = new Set([...selectedStudents].map(normalizeName));
         qsa('.fc-time-grid-event').forEach(card => highlightSingleCard(card, normalizedSelected));
+        qsa('mds-schedule-calendar-mobile-event').forEach(card => highlightSingleMobileCard(card, normalizedSelected));
     };
 
     const clearHighlight = () => {
         document.body.classList.remove(CLASS_MSE_SEARCH_FILTERING_ACTIVE);
+        qs('button.filter-button')?.classList.remove('mse-mobile-filter-active');
         qsa('.fc-time-grid-event').forEach(clearCardHighlight);
+        qsa('mds-schedule-calendar-mobile-event').forEach(clearMobileCardHighlight);
         updateAttendeeSelectionHighlights();
     };
 
     const clearSearch = () => {
         const searchInput = qs(`#${ID_SEARCH_INPUT}`);
         if (searchInput) searchInput.value = '';
+        const mobileInput = qs(`#${ID_MOBILE_SEARCH_INPUT}`);
+        if (mobileInput) mobileInput.value = '';
         const suggestions = qs('#search-suggestions');
         if (suggestions) suggestions.style.display = 'none';
+        const mobileSuggestions = qs(`#${ID_MOBILE_SUGGESTIONS}`);
+        if (mobileSuggestions) mobileSuggestions.style.display = 'none';
         selectedStudents.clear();
         document.body.classList.remove(CLASS_MSE_SEARCH_FILTERING_ACTIVE);
         toggleSearchPopover(false);
@@ -2945,14 +3012,10 @@
         }
     };
 
-    const updateSuggestions = (e) => {
-        activeSuggestionIndex = -1;
-        const query = normalizeName(e.target.value.toLowerCase());
-        const suggestionsBox = qs('#search-suggestions');
-        suggestionsBox.innerHTML = '';
-        if (query.length < 2) { suggestionsBox.style.display = 'none'; return; }
+    const getMatchedStudentSuggestions = (rawQuery) => {
+        const query = normalizeName((rawQuery || '').toLowerCase());
+        if (query.length < 2) return [];
 
-        // Фильтруем с учетом замены е/ё
         const matches = [...uniqueStudents.values()].filter(s =>
             s.fullName && normalizeName(s.fullName).toLowerCase().includes(query)
         );
@@ -2966,23 +3029,79 @@
             return 0;
         });
 
+        return matches.slice(0, SEARCH_SUGGESTIONS_LIMIT);
+    };
+
+    const renderSuggestionItemsHtml = (matches) => matches.map(s =>
+        `<div class="suggestion-item" data-name="${escapeHtml(s.fullName)}">
+            <div class="suggestion-name">${escapeHtml(s.fullName)}</div>
+            <div class="suggestion-details">${escapeHtml(s.details)}</div>
+        </div>`
+    ).join('');
+
+    const updateSuggestions = (e) => {
+        activeSuggestionIndex = -1;
+        const matches = getMatchedStudentSuggestions(e.target.value);
+        const suggestionsBox = qs('#search-suggestions');
+        if (!suggestionsBox) return;
+        suggestionsBox.innerHTML = '';
         if (matches.length > 0) {
-            suggestionsBox.innerHTML = matches.slice(0, SEARCH_SUGGESTIONS_LIMIT).map(s =>
-                `<div class="suggestion-item" data-name="${escapeHtml(s.fullName)}">
-                    <div class="suggestion-name">${escapeHtml(s.fullName)}</div>
-                    <div class="suggestion-details">${escapeHtml(s.details)}</div>
-                </div>`
-            ).join('');
+            suggestionsBox.innerHTML = renderSuggestionItemsHtml(matches);
             suggestionsBox.style.display = 'block';
         } else {
             suggestionsBox.style.display = 'none';
         }
     };
 
+    const extractMobileDayNumber = (mobileCardEl) => {
+        const accordionTab = mobileCardEl.closest?.('.p-accordion-tab');
+        if (accordionTab) {
+            const headerText = qs('.p-accordion-header', accordionTab)?.textContent?.trim() || '';
+            const match = headerText.match(/\b(\d{1,2})\b/);
+            if (match) return match[1].padStart(2, '0');
+        }
+        const selectedDateEl = qs('mds-schedule-calendar-mobile .day.day-selected .date');
+        const dayText = selectedDateEl?.textContent?.trim();
+        if (dayText && /^\d{1,2}$/.test(dayText)) {
+            return dayText.padStart(2, '0');
+        }
+        return null;
+    };
+
+    const findMatchingEventIdForMobileCard = (mobileCardEl, assignedIds) => {
+        const title = normalizeName(qs('a.event-name', mobileCardEl)?.textContent);
+        const startTime = qs('.event-time .start', mobileCardEl)?.textContent?.trim();
+        if (!title || !startTime) return null;
+
+        const courseUnitText = normalizeName(qs('.event-course-unit', mobileCardEl)?.textContent);
+        const dayNum = extractMobileDayNumber(mobileCardEl);
+
+        for (const [id, data] of eventCache.entries()) {
+            if (assignedIds.has(id)) continue;
+            if (!data.startsAtLocal?.includes(startTime)) continue;
+            if (dayNum && data.startsAtLocal.slice(8, 10) !== dayNum) continue;
+
+            const cacheName = normalizeName(data.name);
+            const cacheFull = normalizeName(data.fullDisplayName);
+            const titleMatches = cacheFull === title || cacheName === title || cacheFull.includes(title);
+            if (!titleMatches) continue;
+
+            if (courseUnitText && data.courseUnitName) {
+                const cacheCourse = normalizeName(data.courseUnitName);
+                if (cacheCourse && !cacheCourse.includes(courseUnitText) && !courseUnitText.includes(cacheCourse)) {
+                    continue;
+                }
+            }
+            return id;
+        }
+        return null;
+    };
+
     const linkDomEventsToCache = () => {
         if (eventCache.size === 0) return 0;
         const assignedIds = new Set();
         let linkedCount = 0;
+
         qsa('.fc-time-grid-event').forEach(el => {
             const existingId = el.getAttribute('data-event-id');
             if (existingId && eventCache.has(existingId)) {
@@ -3006,6 +3125,22 @@
                 }
             }
         });
+
+        qsa('mds-schedule-calendar-mobile-event').forEach(el => {
+            const existingId = el.getAttribute('data-event-id');
+            if (existingId && eventCache.has(existingId)) {
+                assignedIds.add(existingId);
+                linkedCount++;
+                return;
+            }
+            const matchedId = findMatchingEventIdForMobileCard(el, assignedIds);
+            if (matchedId) {
+                el.setAttribute('data-event-id', matchedId);
+                assignedIds.add(matchedId);
+                linkedCount++;
+            }
+        });
+
         return linkedCount;
     };
 
@@ -3141,6 +3276,7 @@
         }
 
         if (statusEl) statusEl.textContent = '1/2: Загрузка событий...';
+        else setScheduleSearchStatus('1/2: Загрузка событий...');
         const eventsResponse = await fetch(API_CALENDAR_SEARCH, {
             method: 'POST',
             headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -3185,8 +3321,12 @@
         return normalized;
     };
 
-    const collectWeekEventAttendees = async ({ events, token, myJwtPersonId, courseUnitMap, statusEl, fromWeekCache }) => {
-        if (statusEl && !fromWeekCache) statusEl.textContent = `2/2: Загрузка студентов (0/${events.length})`;
+    const collectWeekEventAttendees = async ({ events, token, myJwtPersonId, courseUnitMap, courseUnitFullMap, statusEl, fromWeekCache }) => {
+        if (!fromWeekCache) {
+            const msg = `2/2: Загрузка студентов (0/${events.length})`;
+            if (statusEl) statusEl.textContent = msg;
+            else setScheduleSearchStatus(msg);
+        }
 
         eventCache.clear();
         uniqueStudents.clear();
@@ -3207,13 +3347,17 @@
                     attendeesMemoryCache.set(calendarEvent.id, attendees);
                 }
                 loadedCount++;
-                if (statusEl) statusEl.textContent = `2/2: Загрузка студентов (${loadedCount}/${events.length})`;
+                const progressText = `2/2: Загрузка студентов (${loadedCount}/${events.length})`;
+                if (statusEl) statusEl.textContent = progressText;
+                else setScheduleSearchStatus(progressText);
                 return { calendarEvent, attendees: attendees || [] };
             });
         });
 
-        if (statusEl && loadedCount > 0 && !fromWeekCache) {
-            statusEl.textContent = `2/2: Загрузка студентов (${loadedCount}/${events.length})`;
+        if (loadedCount > 0 && !fromWeekCache) {
+            const progressText = `2/2: Загрузка студентов (${loadedCount}/${events.length})`;
+            if (statusEl) statusEl.textContent = progressText;
+            else setScheduleSearchStatus(progressText);
         }
 
         const fetchedResults = await runWithConcurrency(fetchTasks, CALENDAR_ATTENDEES_CONCURRENCY);
@@ -3228,9 +3372,11 @@
             });
             const courseUnitId = calendarEvent._links['course-unit-realization'].href.split('/').pop();
             const moduleShortName = courseUnitMap.get(courseUnitId) || '';
+            const courseUnitName = courseUnitFullMap ? (courseUnitFullMap.get(courseUnitId) || moduleShortName) : moduleShortName;
             eventCache.set(calendarEvent.id, {
                 name: calendarEvent.name,
                 fullDisplayName: `${moduleShortName} / ${calendarEvent.name}`,
+                courseUnitName,
                 startsAtLocal: calendarEvent.startsAtLocal,
                 attendees: studentList
             });
@@ -3241,81 +3387,84 @@
         );
     };
 
+    let activeLoadDataPromise = null;
+
     const loadAllData = async () => {
-        const statusEl = qs('#search-status');
-        const controlsEl = qs('#search-controls');
-        const refreshBtn = qs('#refresh-data-btn');
-        const refreshIcon = refreshBtn ? refreshBtn.querySelector('svg') : null;
-        try {
-            if (refreshIcon) refreshIcon.classList.add('mse-spinning-icon');
-            if (refreshBtn) refreshBtn.classList.add('is-loading');
-            if (controlsEl && controlsEl.style.display === 'none') controlsEl.style.display = 'flex';
+        if (activeLoadDataPromise) return activeLoadDataPromise;
 
-            const token = sessionStorage.getItem('id_token');
-            if (!token) throw new Error('Токен не найден.');
-            const myJwtPersonId = parseJwt(token).person_id || parseJwt(token).sub;
-            syncMyPersonIdCache(myJwtPersonId);
+        const runLoad = async () => {
+            const controlsEl = qs('#search-controls');
+            try {
+                setScheduleRefreshLoading(true);
+                if (controlsEl && controlsEl.style.display === 'none') controlsEl.style.display = 'flex';
 
-            const activePersonId = getActiveCalendarPersonId(myJwtPersonId);
-            if (activePersonId !== lastActiveCalendarPersonId) {
-                attendeesMemoryCache.clear();
-                weekEventsCache.clear();
-                lastActiveCalendarPersonId = activePersonId;
-            }
+                const token = sessionStorage.getItem('id_token');
+                if (!token) throw new Error('Токен не найден.');
+                const myJwtPersonId = parseJwt(token).person_id || parseJwt(token).sub;
+                syncMyPersonIdCache(myJwtPersonId);
 
-            const calendarParam = new URL(window.location.href).searchParams.get('calendar');
-            const weekRange = getWeekTimeRange(calendarParam);
-            if (!weekRange) {
-                if (statusEl) statusEl.textContent = 'Календарь не загружен.';
+                const activePersonId = getActiveCalendarPersonId(myJwtPersonId);
+                if (activePersonId !== lastActiveCalendarPersonId) {
+                    attendeesMemoryCache.clear();
+                    weekEventsCache.clear();
+                    lastActiveCalendarPersonId = activePersonId;
+                }
+
+                const calendarParam = new URL(window.location.href).searchParams.get('calendar');
+                const weekRange = getWeekTimeRange(calendarParam);
+                if (!weekRange) {
+                    setScheduleSearchStatus('Календарь не загружен.');
+                    if (controlsEl) controlsEl.style.display = 'flex';
+                    return;
+                }
+
+                const statusEl = qs('#search-status');
+                const { eventsData, fromWeekCache } = await fetchOrGetCachedWeekEvents({ token, activePersonId, weekRange, statusEl });
+                const events = eventsData._embedded?.events || [];
+                logger.calendar(
+                    `Этап 1: загружено ${events.length} событий на неделю (${weekRange.timeMin.slice(0, 10)} — ${weekRange.timeMax.slice(0, 10)})${fromWeekCache ? ' (из памяти)' : ''}`
+                );
+
+                if (events.length === 0) {
+                    setScheduleSearchStatus('Событий на неделе нет.');
+                    if (controlsEl) controlsEl.style.display = 'flex';
+                    eventCache.clear();
+                    uniqueStudents.clear();
+                    syncMobileFilterPanel();
+                    return;
+                }
+
+                const courseUnits = eventsData._embedded?.['course-unit-realizations'] || [];
+                const courseUnitMap = new Map(courseUnits.map(courseUnit => [courseUnit.id, courseUnit.nameShort]));
+                const courseUnitFullMap = new Map(courseUnits.map(courseUnit => [courseUnit.id, courseUnit.name || courseUnit.nameShort]));
+
+                await collectWeekEventAttendees({ events, token, myJwtPersonId, courseUnitMap, courseUnitFullMap, statusEl, fromWeekCache });
+
+                const linkedCount = linkDomEventsToCache();
+                logger.calendar(`Этап 3: завершена привязка к DOM (привязано ${linkedCount} карточек событий)`);
+
+                setScheduleSearchStatus('', { isError: false, hide: true });
                 if (controlsEl) controlsEl.style.display = 'flex';
-                return;
-            }
-
-            const { eventsData, fromWeekCache } = await fetchOrGetCachedWeekEvents({ token, activePersonId, weekRange, statusEl });
-            const events = eventsData._embedded?.events || [];
-            logger.calendar(
-                `Этап 1: загружено ${events.length} событий на неделю (${weekRange.timeMin.slice(0, 10)} — ${weekRange.timeMax.slice(0, 10)})${fromWeekCache ? ' (из памяти)' : ''}`
-            );
-
-            if (events.length === 0) {
-                if (statusEl) statusEl.textContent = 'Событий на неделе нет.';
+                if (selectedStudents.size > 0) {
+                    updateSelectedStudentsDisplay();
+                    highlightEventsForStudents();
+                } else {
+                    updateSearchCompactState();
+                    syncMobileFilterPanel();
+                }
+                showSurveyIfEligible();
+            } catch (err) {
+                setScheduleSearchStatus(`Ошибка: ${err.message}`, { isError: true });
                 if (controlsEl) controlsEl.style.display = 'flex';
-                eventCache.clear();
-                uniqueStudents.clear();
-                return;
+                logger.error('Критическая ошибка загрузки данных расписания:', err);
+            } finally {
+                setScheduleRefreshLoading(false);
+                activeLoadDataPromise = null;
             }
+        };
 
-            const courseUnits = eventsData._embedded?.['course-unit-realizations'] || [];
-            const courseUnitMap = new Map(courseUnits.map(courseUnit => [courseUnit.id, courseUnit.nameShort]));
-
-            await collectWeekEventAttendees({ events, token, myJwtPersonId, courseUnitMap, statusEl, fromWeekCache });
-
-            const linkedCount = linkDomEventsToCache();
-            logger.calendar(`Этап 3: завершена привязка к DOM (привязано ${linkedCount} карточек событий)`);
-
-            if (statusEl) {
-                statusEl.style.display = 'none';
-                statusEl.classList.remove('is-error');
-            }
-            if (controlsEl) controlsEl.style.display = 'flex';
-            if (selectedStudents.size > 0) {
-                updateSelectedStudentsDisplay();
-                highlightEventsForStudents();
-            } else {
-                updateSearchCompactState();
-            }
-            showSurveyIfEligible();
-        } catch (err) {
-            if (statusEl) {
-                statusEl.textContent = `Ошибка: ${err.message}`;
-                statusEl.classList.add('is-error');
-            }
-            if (controlsEl) controlsEl.style.display = 'flex';
-            logger.error('Критическая ошибка загрузки данных расписания:', err);
-        } finally {
-            if (refreshIcon) refreshIcon.classList.remove('mse-spinning-icon');
-            if (refreshBtn) refreshBtn.classList.remove('is-loading');
-        }
+        activeLoadDataPromise = runLoad();
+        return activeLoadDataPromise;
     };
 
     // ----------------------------------------------------
@@ -6395,12 +6544,16 @@
             const hasNewBuildings = hasAddedEventMatching(
                 mutations,
                 node => node.getAttribute('data-mse-buildings-enhanced') !== '1',
-                '.fc-time-grid-event:not([data-mse-buildings-enhanced="1"])'
+                '.fc-time-grid-event:not([data-mse-buildings-enhanced="1"])',
+                node => node.getAttribute('data-mse-buildings-enhanced') !== '1',
+                'mds-schedule-calendar-mobile-event:not([data-mse-buildings-enhanced="1"])'
             );
             const hasNewSearch = selectedStudents.size > 0 && eventCache.size > 0 && hasAddedEventMatching(
                 mutations,
                 node => !node.classList.contains('search-highlight') && !node.classList.contains('search-fade'),
-                '.fc-time-grid-event:not(.search-highlight):not(.search-fade)'
+                '.fc-time-grid-event:not(.search-highlight):not(.search-fade)',
+                node => !qs('.event.search-highlight, .event.search-fade', node),
+                'mds-schedule-calendar-mobile-event .event:not(.search-highlight):not(.search-fade)'
             );
 
             if (hasNewBuildings || hasNewSearch) {
