@@ -33,32 +33,27 @@
 [![Установить в Firefox Add-ons](https://img.shields.io/badge/%D0%A3%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%B8%D1%82%D1%8C%20%D0%B2-Firefox%20Add--ons-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/)
 [![Скачать архив с GitHub Releases](https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C%20%D0%B0%D1%80%D1%85%D0%B8%D0%B2-Chrome%20%7C%20%D0%AF%D0%BD%D0%B4%D0%B5%D0%BA%D1%81%20%7C%20Edge-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest)
 
-### Firefox (ПК) — в 1 клик
-Установите расширение со страницы [**Mozilla Add-ons (AMO)**](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/), затем откройте [Модеус](https://utmn.modeus.org/schedule-calendar/) и разрешите доступ к доменам. Обновления приходят автоматически.
+### Firefox
+Установите расширение со страницы [**Mozilla Add-ons (AMO)**](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/), затем откройте [Модеус](https://utmn.modeus.org/schedule-calendar/) и разрешите доступ к доменам. Поддерживаются ПК и Firefox для Android (сенсорный интерфейс ещё дорабатывается), обновления приходят автоматически.
 
 ### Chrome, Яндекс Браузер, Edge, Opera, Brave, Vivaldi — из архива
 1. Скачайте `.zip` из раздела [последнего релиза](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest) (*Assets*) и **распакуйте** в постоянную папку (например, в «Документы»).
-2. Откройте страницу расширений (`chrome://extensions`, `browser://extensions` или `edge://extensions`) и включите **«Режим разработчика»** в правом верхнем углу.
+2. Откройте страницу расширений из таблицы ниже и включите **«Режим разработчика»** в правом верхнем углу.
 3. Нажмите **«Загрузить распакованное расширение»** и выберите распакованную папку.
 4. Заходите в [Модеус](https://utmn.modeus.org/schedule-calendar/) — всё работает!
 
 > ⚠️ **Не удаляйте папку и не выключайте «Режим разработчика»:** начиная с Chrome 134 браузер автоматически отключает распакованные расширения, если этот тумблер выключен.
 
-<details>
-<summary>Адреса страниц расширений и таблица совместимости</summary>
-
-| Браузер | Страница расширений | Поддержка |
+| Браузер | Куда зайти | Поддержка |
 | :--- | :--- | :---: |
-| **Firefox (ПК)** | [Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/) | ✅ (автообновление) |
+| **Firefox (ПК и Android)** | [Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/) | ✅ (автообновление) |
 | **Google Chrome / Chromium** | `chrome://extensions` | ✅ |
 | **Яндекс Браузер** | `browser://extensions` | ✅ |
 | **Microsoft Edge** | `edge://extensions` | ✅ |
 | **Opera** | `opera://extensions` | ✅ |
 | **Brave** | `brave://extensions` | ✅ |
 | **Vivaldi** | `vivaldi://extensions` | ✅ |
-| **Safari / мобильные браузеры** | — | ❌ не поддерживается |
-
-</details>
+| **Safari / Chrome Mobile** | — | ❌ не поддерживается |
 
 ---
 
@@ -83,4 +78,4 @@
 ## Обратная связь и разработка
 
 - **Вопросы, баги и идеи:** пишите в Telegram-бот **[@Theguestroom_bot](https://t.me/Theguestroom_bot)** или открывайте задачу в [Issues](https://github.com/student1245/Modeus-Student-Enhancer/issues).
-- **Разработчикам:** чистый ES6+ (Zero-Build), описание архитектуры — в [docs/architecture.md](docs/architecture.md), автотесты запускаются через `node --test tools-src/*.test.js`. Открыто к вашим PR!
+- **Разработчикам:** чистый ES6+ без сборки, устройство проекта — в [docs/architecture.md](docs/architecture.md). Открыто к вашим PR!

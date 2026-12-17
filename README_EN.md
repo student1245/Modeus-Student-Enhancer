@@ -33,32 +33,27 @@ Free open-source browser extension for [UTMN Modeus](https://utmn.modeus.org): h
 [![Get the Add-on on Mozilla Add-ons](https://img.shields.io/badge/Get%20the%20Add--on-Firefox%20Add--ons-FF7139?style=for-the-badge&logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/)
 [![Download ZIP from GitHub Releases](https://img.shields.io/badge/Download%20ZIP-Chrome%20%7C%20Yandex%20%7C%20Edge-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest)
 
-### Firefox (Desktop) — 1-click install
-Install from [**Mozilla Add-ons (AMO)**](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/), then open [Modeus](https://utmn.modeus.org/schedule-calendar/) and grant domain access when prompted. Updates arrive automatically.
+### Firefox
+Install from [**Mozilla Add-ons (AMO)**](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/), then open [Modeus](https://utmn.modeus.org/schedule-calendar/) and grant domain access when prompted. Works on Desktop and Firefox for Android (touch UI optimization is in progress), with automatic updates.
 
 ### Chrome, Yandex, Edge, Opera, Brave, Vivaldi — manual ZIP
 1. Download the `.zip` from the [latest release](https://github.com/student1245/Modeus-Student-Enhancer/releases/latest) (*Assets*) and **unpack** it into a permanent folder (e.g., Documents).
-2. Open your browser's extensions page (`chrome://extensions`, `browser://extensions`, or `edge://extensions`) and enable **"Developer mode"** in the top-right corner.
+2. Open your browser's extensions page from the table below and enable **"Developer mode"** in the top-right corner.
 3. Click **"Load unpacked"** and select the extracted folder.
 4. Open [Modeus](https://utmn.modeus.org/schedule-calendar/) — everything works!
 
 > ⚠️ **Do not delete the folder or turn off "Developer mode":** starting from Chrome 134, the browser automatically disables unpacked extensions when this toggle is switched off.
 
-<details>
-<summary>Extensions page URLs & browser compatibility</summary>
-
 | Browser | Extensions page | Support |
 | :--- | :--- | :---: |
-| **Firefox (Desktop)** | [Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/) | ✅ (auto-updates) |
+| **Firefox (Desktop & Android)** | [Mozilla Add-ons (AMO)](https://addons.mozilla.org/firefox/addon/modeus-student-enhancer/) | ✅ (auto-updates) |
 | **Google Chrome / Chromium** | `chrome://extensions` | ✅ |
 | **Yandex Browser** | `browser://extensions` | ✅ |
 | **Microsoft Edge** | `edge://extensions` | ✅ |
 | **Opera** | `opera://extensions` | ✅ |
 | **Brave** | `brave://extensions` | ✅ |
 | **Vivaldi** | `vivaldi://extensions` | ✅ |
-| **Safari / Mobile browsers** | — | ❌ not supported |
-
-</details>
+| **Safari / Chrome Mobile** | — | ❌ not supported |
 
 ---
 
@@ -83,4 +78,4 @@ Install from [**Mozilla Add-ons (AMO)**](https://addons.mozilla.org/firefox/addo
 ## Feedback & Development
 
 - **Questions, bugs, or ideas:** message **[@Theguestroom_bot](https://t.me/Theguestroom_bot)** on Telegram or open an issue on [GitHub Issues](https://github.com/student1245/Modeus-Student-Enhancer/issues).
-- **For developers:** Zero-Build ES6+ architecture is documented in [docs/architecture.md](docs/architecture.md); run tests with `node --test tools-src/*.test.js`. Pull requests are welcome!
+- **For developers:** Zero-Build ES6+ architecture is documented in [docs/architecture.md](docs/architecture.md). Pull requests are welcome!
