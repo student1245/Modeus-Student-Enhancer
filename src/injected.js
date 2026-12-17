@@ -516,6 +516,12 @@
     const SVG_PEN_LINE = getSvgIcon('pen-line', { size: 12, strokeWidth: 2 });
     const SVG_SHIELD_CHECK = getSvgIcon('shield-check', { size: 15, strokeWidth: 2 });
     const SVG_LOCK = getSvgIcon('lock', { size: 12, strokeWidth: 2 });
+    const SVG_SEARCH_MOBILE = getSvgIcon('search', { size: 15, strokeWidth: 2 });
+    const SVG_REFRESH_MOBILE = getSvgIcon('refresh-ccw', { size: 16, strokeWidth: 2 });
+    const SVG_USERS_MOBILE = getSvgIcon('users', { size: 16, strokeWidth: 2 });
+    const SVG_CHEVRON_DOWN_MOBILE = getSvgIcon('chevron-down', { size: 14, strokeWidth: 2.2, className: 'selected-dropdown-arrow' });
+    const SVG_CHECK_MOBILE = getSvgIcon('check', { size: 14, strokeWidth: 2.3, className: 'mse-mf-check-icon' });
+    const SVG_X_SMALL = getSvgIcon('x', { size: 13, strokeWidth: 2.2 });
 
     // Регулярные выражения
     const REGEX_BUILDING_CODE = /Корпус-(\d{2})/i;
@@ -1402,6 +1408,7 @@
     const saveFriends = (friends) => {
         localStorage.setItem(STORAGE_KEY_FRIENDS, JSON.stringify(friends));
         renderFriendsMenu();
+        syncMobileFilterPanel();
     };
 
     const addFriend = (id, fullName) => {
@@ -1968,6 +1975,11 @@
         if (pill) pill.classList.remove('is-open');
     };
 
+    const isClickInsideAny = (target, selectors) => {
+        const el = target && typeof target.closest === 'function' ? target : target?.parentElement;
+        return Boolean(el && typeof el.closest === 'function' && selectors.some(sel => el.closest(sel)));
+    };
+
     const handleOutsideSearchClick = (e) => {
         const container = qs(`#${ID_SEARCH_CONTAINER}`);
         if (container && !container.contains(e.target)) {
@@ -1986,6 +1998,20 @@
         const dropdown = qs('#selected-students-dropdown-wrapper');
         if (dropdown && !dropdown.contains(e.target) && !isInsideDropdown) {
             closeSelectedStudentsDropdown();
+        }
+
+        const mobilePanel = qs(`#${ID_MOBILE_FILTER_PANEL}`);
+        if (mobilePanel) {
+            if (!isClickInsideAny(e.target, ['#mse-mobile-friends-btn', '#mse-mobile-friends-dropdown'])) {
+                setMobileDropdownOpen(mobilePanel, 'friends', false);
+            }
+            if (!isClickInsideAny(e.target, ['#mse-mobile-selected-toggle', '#mse-mobile-selected-dropdown'])) {
+                setMobileDropdownOpen(mobilePanel, 'selected', false);
+            }
+            if (!isClickInsideAny(e.target, ['.mse-mf-search-box', `#${ID_MOBILE_SUGGESTIONS}`])) {
+                const mobileSuggestions = qs(`#${ID_MOBILE_SUGGESTIONS}`, mobilePanel);
+                if (mobileSuggestions) mobileSuggestions.style.display = 'none';
+            }
         }
     };
 
@@ -2050,6 +2076,7 @@
         document.body.classList.remove(CLASS_MSE_ACTIVE);
         document.body.classList.remove(CLASS_MSE_SEARCH_FILTERING_ACTIVE);
         qs(`#${ID_SEARCH_CONTAINER}`)?.remove();
+        qs(`#${ID_MOBILE_FILTER_PANEL}`)?.remove();
         cachedSearchContainer = null;
         qs(`#${ID_TEACHER_TOOLTIP}`)?.remove();
         qs(`#${ID_REVIEW_MODAL_OVERLAY}`)?.remove();
@@ -2929,29 +2956,34 @@
         return escapeHtml(fullName || '');
     };
 
+    const buildSelectedStudentsListHtml = (names) => names.map(name =>
+        `<div class="selected-item selected-student-tag">` +
+        `<span class="selected-student-name" title="${escapeHtml(name)}">${formatStudentDisplayNameHtml(name)}</span>` +
+        `<button type="button" class="selected-item-remove remove-student-btn" data-name="${escapeHtml(name)}" title="Убрать из поиска">` +
+        SVG_X_SMALL +
+        `</button>` +
+        `</div>`
+    ).join('');
+
     const updateSelectedStudentsDisplay = () => {
         const wrapper = qs('#selected-students-dropdown-wrapper');
         const container = qs('#selected-students-container');
         const countSpan = qs('#selected-count');
-        if (!container || !wrapper) return;
 
-        if (selectedStudents.size > 0) {
-            wrapper.style.display = 'block';
-            if (countSpan) countSpan.textContent = selectedStudents.size;
-            container.innerHTML = [...selectedStudents].map(name =>
-                `<div class="selected-item selected-student-tag">` +
-                `<span class="selected-student-name" title="${escapeHtml(name)}">${formatStudentDisplayNameHtml(name)}</span>` +
-                `<button class="selected-item-remove remove-student-btn" data-name="${escapeHtml(name)}" title="Убрать из поиска">` +
-                getSvgIcon('x', { size: 14, strokeWidth: 2.2 }) +
-                `</button>` +
-                `</div>`
-            ).join('');
-        } else {
-            wrapper.style.display = 'none';
-            container.innerHTML = '';
-            closeSelectedStudentsDropdown();
+        if (container && wrapper) {
+            if (selectedStudents.size > 0) {
+                wrapper.style.display = 'block';
+                if (countSpan) countSpan.textContent = selectedStudents.size;
+                container.innerHTML = buildSelectedStudentsListHtml([...selectedStudents]);
+            } else {
+                wrapper.style.display = 'none';
+                container.innerHTML = '';
+                closeSelectedStudentsDropdown();
+            }
+            updateSearchCompactState();
         }
-        updateSearchCompactState();
+
+        syncMobileFilterPanel();
     };
 
     const selectStudentSuggestion = (studentName) => {
@@ -2959,10 +2991,17 @@
         selectedStudents.add(studentName);
         const searchInput = qs(`#${ID_SEARCH_INPUT}`);
         if (searchInput) searchInput.value = '';
+        const mobileInput = qs(`#${ID_MOBILE_SEARCH_INPUT}`);
+        if (mobileInput) mobileInput.value = '';
         const suggestionsBox = qs('#search-suggestions');
         if (suggestionsBox) {
             suggestionsBox.style.display = 'none';
             suggestionsBox.innerHTML = '';
+        }
+        const mobileSuggestions = qs(`#${ID_MOBILE_SUGGESTIONS}`);
+        if (mobileSuggestions) {
+            mobileSuggestions.style.display = 'none';
+            mobileSuggestions.innerHTML = '';
         }
         activeSuggestionIndex = -1;
         toggleSearchPopover(false);
@@ -3264,7 +3303,344 @@
             };
         }
 
+        if (qs('mds-schedule-calendar-mobile')) {
+            const fallbackRange = parseWeekRangeFromDateString(getLocalDateString());
+            if (fallbackRange) return fallbackRange;
+        }
+
         return null;
+    };
+
+    const setScheduleSearchStatus = (message = '', { isError = false, hide = false } = {}) => {
+        const statusEl = qs('#search-status');
+        if (statusEl) {
+            statusEl.textContent = message;
+            statusEl.classList.toggle('is-error', Boolean(isError));
+            statusEl.style.display = hide ? 'none' : (message ? 'inline-block' : 'none');
+        }
+        const mobileStatus = qs('#mse-mobile-search-status');
+        if (mobileStatus) {
+            mobileStatus.textContent = message;
+            mobileStatus.classList.toggle('is-error', Boolean(isError));
+            mobileStatus.style.display = (hide || !message) ? 'none' : 'block';
+        }
+    };
+
+    const setScheduleRefreshLoading = (isLoading) => {
+        [qs('#refresh-data-btn'), qs('#mse-mobile-refresh-btn')].forEach(btn => {
+            if (!btn) return;
+            btn.classList.toggle('is-loading', Boolean(isLoading));
+            const icon = btn.querySelector('svg');
+            if (icon) icon.classList.toggle('mse-spinning-icon', Boolean(isLoading));
+        });
+    };
+
+    const closeMobileFilterPanel = () => {
+        const backBtn = qs('mds-schedule-calendar-mobile-filter .back-area');
+        if (backBtn) backBtn.click();
+    };
+
+    const toggleMobileFriendSelection = (friendName) => {
+        if (!friendName) return;
+        const normalizedTarget = normalizeName(friendName);
+        const existingMatch = [...selectedStudents].find(s => normalizeName(s) === normalizedTarget);
+        if (existingMatch) {
+            selectedStudents.delete(existingMatch);
+        } else {
+            selectedStudents.add(friendName);
+        }
+        updateSelectedStudentsDisplay();
+        highlightEventsForStudents();
+    };
+
+    const toggleAllMobileFriends = () => {
+        const friends = getFriends();
+        if (friends.length === 0) return;
+        const selectedNorm = new Set([...selectedStudents].map(normalizeName));
+        const allSelected = friends.every(f => selectedNorm.has(normalizeName(f.fullName)));
+        friends.forEach(friend => {
+            const norm = normalizeName(friend.fullName);
+            const existing = [...selectedStudents].find(s => normalizeName(s) === norm);
+            if (allSelected && existing) {
+                selectedStudents.delete(existing);
+            } else if (!allSelected && !existing) {
+                selectedStudents.add(friend.fullName);
+            }
+        });
+        updateSelectedStudentsDisplay();
+        highlightEventsForStudents();
+    };
+
+    const setMobileDropdownOpen = (panel, key, isOpen) => {
+        if (!panel) return;
+        const isFriends = key === 'friends';
+        const dropdown = qs(isFriends ? '#mse-mobile-friends-dropdown' : '#mse-mobile-selected-dropdown', panel);
+        const toggleBtn = qs(isFriends ? '#mse-mobile-friends-btn' : '#mse-mobile-selected-toggle', panel);
+        if (dropdown) dropdown.style.display = isOpen ? 'flex' : 'none';
+        if (toggleBtn) toggleBtn.classList.toggle('is-open', Boolean(isOpen));
+    };
+
+    const closeAllMobileFilterDropdowns = (panel = qs(`#${ID_MOBILE_FILTER_PANEL}`)) => {
+        if (!panel) return;
+        setMobileDropdownOpen(panel, 'friends', false);
+        setMobileDropdownOpen(panel, 'selected', false);
+        const suggestions = qs(`#${ID_MOBILE_SUGGESTIONS}`, panel);
+        if (suggestions) suggestions.style.display = 'none';
+    };
+
+    const formatMobileSelectedSummary = (names) => {
+        const preview = names.slice(0, 2).map(name => {
+            const parts = String(name || '').trim().split(/\s+/);
+            return (parts.length >= 2 && !/^\d+$/.test(parts[1])) ? `${parts[0]} ${parts[1][0]}.` : (name || '');
+        }).join(', ');
+        return names.length > 2 ? `${preview} +${names.length - 2}` : preview;
+    };
+
+    const renderMobileFriendsDropdownHtml = (friends, selectedNorm) => {
+        if (friends.length === 0) return '';
+        const allActive = friends.every(f => selectedNorm.has(normalizeName(f.fullName)));
+        const allItem =
+            `<button type="button" class="selected-item mse-mf-friend-item mse-mf-all-item${allActive ? ' is-selected' : ''}" data-mse-action="toggle-all-friends">` +
+            `<span class="selected-student-name">Все друзья (${friends.length})</span>` +
+            `${allActive ? SVG_CHECK_MOBILE : ''}` +
+            `</button>`;
+        const friendItems = friends.map(friend => {
+            const isSelected = selectedNorm.has(normalizeName(friend.fullName));
+            return (
+                `<button type="button" class="selected-item mse-mf-friend-item${isSelected ? ' is-selected' : ''}" data-mse-friend-name="${escapeHtml(friend.fullName)}" title="${escapeHtml(friend.fullName)}">` +
+                `<span class="selected-student-name">${escapeHtml(friend.fullName)}</span>` +
+                `${isSelected ? SVG_CHECK_MOBILE : ''}` +
+                `</button>`
+            );
+        }).join('');
+        return allItem + friendItems;
+    };
+
+    const buildMobileFilterPanelHtml = () => `
+        <div class="mse-mf-header">
+            <span class="mse-mf-title">Общие пары</span>
+            <div class="mse-mf-header-right">
+                <span id="mse-mobile-back-to-me-wrap"></span>
+                <span id="mse-mobile-search-status" class="mse-mf-status" style="display: none;"></span>
+                <button type="button" id="mse-mobile-refresh-btn" class="icon-btn" title="Обновить данные для поиска общих пар">${SVG_REFRESH_MOBILE}</button>
+            </div>
+        </div>
+        <div class="mse-mf-search-box">
+            <span class="mse-mf-search-icon">${SVG_SEARCH_MOBILE}</span>
+            <input type="text" id="${ID_MOBILE_SEARCH_INPUT}" class="mse-mf-search-input" placeholder="Найти студента или группу..." autocomplete="off">
+        </div>
+        <div id="${ID_MOBILE_SUGGESTIONS}" class="mse-mf-suggestions" style="display: none;"></div>
+        <div id="mse-mobile-friends-hint" class="mse-mf-hint" style="display: none;">Нажмите сердце в фильтре «Участники» выше, чтобы добавить друга</div>
+        <div id="mse-mobile-friends-bar" class="mse-mf-friends-bar" style="display: none;">
+            <button type="button" id="mse-mobile-all-friends-btn" class="mse-mf-all-friends-btn" data-mse-action="toggle-all-friends">
+                ${SVG_USERS_MOBILE}
+                <span id="mse-mobile-all-friends-label">Все друзья (0)</span>
+            </button>
+            <button type="button" id="mse-mobile-friends-btn" class="mse-mf-friends-pick-btn" title="Выбрать друзей выборочно">
+                <span id="mse-mobile-friends-pick-label">Выбрать</span>
+                ${SVG_CHEVRON_DOWN_MOBILE}
+            </button>
+        </div>
+        <div id="mse-mobile-friends-dropdown" class="selected-dropdown mse-mf-dropdown" style="display: none;"></div>
+        <div id="mse-mobile-selected-bar" class="mse-mf-selected-bar" style="display: none;">
+            <button type="button" id="mse-mobile-selected-toggle" class="mse-mf-selected-toggle" title="Показать список выбранных">
+                Выбраны (<span id="mse-mobile-selected-count">0</span>): <span id="mse-mobile-selected-summary"></span>
+            </button>
+            <button type="button" class="mse-mf-reset-link" data-mse-action="reset-search">Сбросить</button>
+        </div>
+        <div id="mse-mobile-selected-dropdown" class="selected-dropdown mse-mf-dropdown" style="display: none;"></div>
+        <button type="button" id="mse-mobile-apply-btn" class="mse-mf-apply-btn" data-mse-action="apply-close" style="display: none;">
+            Показать общие пары (<span id="mse-mobile-apply-count">0</span>)
+        </button>
+    `;
+
+    const syncMobileFriendsControls = (panel, friends, selectedNorm) => {
+        const friendsBar = qs('#mse-mobile-friends-bar', panel);
+        const friendsHint = qs('#mse-mobile-friends-hint', panel);
+        const allBtn = qs('#mse-mobile-all-friends-btn', panel);
+        const allLabel = qs('#mse-mobile-all-friends-label', panel);
+        const pickLabel = qs('#mse-mobile-friends-pick-label', panel);
+        const friendsDropdown = qs('#mse-mobile-friends-dropdown', panel);
+
+        if (friends.length === 0) {
+            if (friendsBar) friendsBar.style.display = 'none';
+            if (friendsHint) friendsHint.style.display = 'block';
+            if (friendsDropdown) friendsDropdown.innerHTML = '';
+            setMobileDropdownOpen(panel, 'friends', false);
+            return;
+        }
+
+        if (friendsBar) friendsBar.style.display = 'flex';
+        if (friendsHint) friendsHint.style.display = 'none';
+
+        const pickedCount = friends.filter(f => selectedNorm.has(normalizeName(f.fullName))).length;
+        const allActive = pickedCount === friends.length;
+
+        if (allBtn) allBtn.classList.toggle('is-active', allActive);
+        if (allLabel) {
+            allLabel.textContent = allActive ? `Все друзья (${friends.length}) ✓` : `Все друзья (${friends.length})`;
+        }
+        if (pickLabel) {
+            pickLabel.textContent = (pickedCount > 0 && !allActive) ? `Выбрано: ${pickedCount}` : 'Выбрать';
+        }
+        if (friendsDropdown) {
+            const prevScrollTop = friendsDropdown.scrollTop || 0;
+            friendsDropdown.innerHTML = renderMobileFriendsDropdownHtml(friends, selectedNorm);
+            friendsDropdown.scrollTop = prevScrollTop;
+        }
+    };
+
+    const syncMobileSelectedControls = (panel) => {
+        const selectedBar = qs('#mse-mobile-selected-bar', panel);
+        const selectedCount = qs('#mse-mobile-selected-count', panel);
+        const selectedSummary = qs('#mse-mobile-selected-summary', panel);
+        const selectedDropdown = qs('#mse-mobile-selected-dropdown', panel);
+        const applyBtn = qs('#mse-mobile-apply-btn', panel);
+        const applyCount = qs('#mse-mobile-apply-count', panel);
+        const names = [...selectedStudents];
+
+        if (names.length === 0) {
+            if (selectedBar) selectedBar.style.display = 'none';
+            if (applyBtn) applyBtn.style.display = 'none';
+            if (selectedDropdown) selectedDropdown.innerHTML = '';
+            setMobileDropdownOpen(panel, 'selected', false);
+            return;
+        }
+
+        if (selectedBar) selectedBar.style.display = 'flex';
+        if (applyBtn) applyBtn.style.display = 'block';
+        if (selectedCount) selectedCount.textContent = String(names.length);
+        if (applyCount) applyCount.textContent = String(names.length);
+        if (selectedSummary) selectedSummary.textContent = formatMobileSelectedSummary(names);
+        if (selectedDropdown) {
+            selectedDropdown.innerHTML = buildSelectedStudentsListHtml(names);
+        }
+    };
+
+    function syncMobileFilterPanel() {
+        const panel = qs(`#${ID_MOBILE_FILTER_PANEL}`);
+        if (!panel) return;
+
+        const backWrap = qs('#mse-mobile-back-to-me-wrap', panel);
+        if (backWrap) {
+            const myId = getMyPersonId();
+            backWrap.innerHTML = (!isViewingOwnSchedule() && myId)
+                ? `<a class="mse-mf-back-link" href="${escapeHtml(generateFriendUrl(myId))}">К себе</a>`
+                : '';
+        }
+
+        const friends = getFriends();
+        const selectedNorm = new Set([...selectedStudents].map(normalizeName));
+        syncMobileFriendsControls(panel, friends, selectedNorm);
+        syncMobileSelectedControls(panel);
+    }
+
+    const handleMobileFilterAction = (panel, action) => {
+        if (action === 'toggle-all-friends') {
+            toggleAllMobileFriends();
+            return;
+        }
+        if (action === 'reset-search') {
+            clearSearch();
+            setMobileDropdownOpen(panel, 'friends', false);
+            return;
+        }
+        if (action === 'apply-close') {
+            closeAllMobileFilterDropdowns(panel);
+            closeMobileFilterPanel();
+        }
+    };
+
+    const bindMobileFilterPanelEvents = (panel) => {
+        qs('#mse-mobile-refresh-btn', panel)?.addEventListener('click', () => {
+            attendeesMemoryCache.clear();
+            weekEventsCache.clear();
+            loadAllData();
+        });
+
+        qs('#mse-mobile-friends-btn', panel)?.addEventListener('click', () => {
+            const friendsDropdown = qs('#mse-mobile-friends-dropdown', panel);
+            const isOpening = friendsDropdown ? friendsDropdown.style.display !== 'flex' : false;
+            closeAllMobileFilterDropdowns(panel);
+            setMobileDropdownOpen(panel, 'friends', isOpening);
+        });
+
+        qs('#mse-mobile-selected-toggle', panel)?.addEventListener('click', () => {
+            const selectedDropdown = qs('#mse-mobile-selected-dropdown', panel);
+            const isOpening = selectedDropdown ? selectedDropdown.style.display !== 'flex' : false;
+            closeAllMobileFilterDropdowns(panel);
+            setMobileDropdownOpen(panel, 'selected', isOpening);
+        });
+
+        const searchInput = qs(`#${ID_MOBILE_SEARCH_INPUT}`, panel);
+        const suggestionsBox = qs(`#${ID_MOBILE_SUGGESTIONS}`, panel);
+        if (searchInput && suggestionsBox) {
+            searchInput.addEventListener('input', (event) => {
+                const matches = getMatchedStudentSuggestions(event.target.value);
+                if (matches.length > 0) {
+                    setMobileDropdownOpen(panel, 'friends', false);
+                    setMobileDropdownOpen(panel, 'selected', false);
+                    suggestionsBox.innerHTML = renderSuggestionItemsHtml(matches);
+                    suggestionsBox.style.display = 'block';
+                } else {
+                    suggestionsBox.innerHTML = '';
+                    suggestionsBox.style.display = 'none';
+                }
+            });
+
+            suggestionsBox.addEventListener('click', (event) => {
+                const item = event.target.closest('.suggestion-item');
+                if (item) {
+                    selectStudentSuggestion(item.getAttribute('data-name'));
+                }
+            });
+        }
+
+        panel.addEventListener('click', (event) => {
+            const removeBtn = event.target.closest('.remove-student-btn');
+            if (removeBtn) {
+                const name = removeBtn.getAttribute('data-name');
+                if (name) {
+                    selectedStudents.delete(name);
+                    updateSelectedStudentsDisplay();
+                    highlightEventsForStudents();
+                }
+                return;
+            }
+
+            const friendBtn = event.target.closest('[data-mse-friend-name]');
+            if (friendBtn) {
+                toggleMobileFriendSelection(friendBtn.getAttribute('data-mse-friend-name'));
+                return;
+            }
+
+            const actionBtn = event.target.closest('[data-mse-action]');
+            if (actionBtn) {
+                handleMobileFilterAction(panel, actionBtn.getAttribute('data-mse-action'));
+            }
+        });
+    };
+
+    const ensureMobileFilterPanel = () => {
+        const filterBlock = qs('mds-schedule-calendar-mobile-filter .filter-block');
+        if (!filterBlock) return;
+        let panel = qs(`#${ID_MOBILE_FILTER_PANEL}`, filterBlock);
+        if (!panel) {
+            panel = document.createElement('div');
+            panel.id = ID_MOBILE_FILTER_PANEL;
+            panel.innerHTML = buildMobileFilterPanelHtml();
+            const form = qs('form', filterBlock);
+            if (form) {
+                form.insertAdjacentElement('afterend', panel);
+            } else {
+                filterBlock.appendChild(panel);
+            }
+            bindMobileFilterPanelEvents(panel);
+            if (eventCache.size === 0 && !activeLoadDataPromise) {
+                loadAllData();
+            }
+        }
+        syncMobileFilterPanel();
     };
 
     const fetchOrGetCachedWeekEvents = async ({ token, activePersonId, weekRange, statusEl }) => {
@@ -6450,6 +6826,7 @@
                 setupCalendarResizeObserver();
             }
             if (qs('.main-calendar-form')) updateSearchCompactState();
+            if (qs('mds-schedule-calendar-mobile-filter .filter-block')) ensureMobileFilterPanel();
 
             // Если выбран хоть один человек — всегда держим подсветку включенной (даже если кликнули на пару)
             if (selectedStudents.size > 0) {
