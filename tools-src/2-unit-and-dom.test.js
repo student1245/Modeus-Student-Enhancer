@@ -3054,4 +3054,146 @@ describe('Шаг 2: Модульные и DOM-тесты логики расши
         });
     });
 
+    describe('10. Мобильная и узкоэкранная тач-адаптация (Фаза B)', () => {
+        test('injected.js: тап закрепляет #teacher-tooltip, повторный тап/клик вне закрывает и сжимает отступ на 390px', () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/');
+            env.CustomEvent = CustomEvent;
+            env.innerWidth = 390;
+            env.document.documentElement.clientWidth = 390;
+            const reviewsPayload = {
+                'Смирнов Андрей Петрович': {
+                    emoji: '👍',
+                    type: 'Положительная',
+                    review: '• Чёткие критерии на зачёте.'
+                }
+            };
+            const reviewBytes = new TextEncoder().encode(JSON.stringify(reviewsPayload));
+            const reviewsMeta = env.document.createElement('meta');
+            reviewsMeta.setAttribute('name', 'modeus-teacher-reviews');
+            reviewsMeta.content = Buffer.from(reviewBytes).toString('base64');
+            env.document.head.appendChild(reviewsMeta);
+
+            const hook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_MOBILE_TEST__ = { enhanceTeacherTooltips, removeTeacherTooltip };
+            }`;
+            executeScriptWithHook('src/injected.js', hook, env);
+
+            const list = env.document.createElement('div');
+            list.className = 'teachers-list';
+            const ul = env.document.createElement('ul');
+            const li = env.document.createElement('li');
+            const wrap = env.document.createElement('div');
+            const teacherRow = env.document.createElement('div');
+            teacherRow.textContent = 'Смирнов Андрей Петрович';
+            teacherRow.getBoundingClientRect = () => ({ left: 4, top: 100, right: 200, bottom: 120, width: 196, height: 20 });
+            wrap.appendChild(teacherRow);
+            li.appendChild(wrap);
+            ul.appendChild(li);
+            list.appendChild(ul);
+            env.document.body.appendChild(list);
+
+            env.__MSE_MOBILE_TEST__.enhanceTeacherTooltips();
+            assert.strictEqual(teacherRow.classList.contains('mse-teacher-has-review'), true);
+
+            // Первый тап открывает закреплённый тултип с мобильным отступом >= 12px
+            teacherRow.click();
+            const tooltip = env.document.getElementById('teacher-tooltip');
+            assert.ok(tooltip, 'Тап должен открывать #teacher-tooltip');
+            assert.strictEqual(tooltip.classList.contains('is-pinned'), true);
+            assert.strictEqual(parseInt(tooltip.style.left, 10), 12, 'На ширине 390px горизонтальный отступ должен быть 12px');
+
+            // mouseleave не должен сбрасывать закреплённый по тапу тултип
+            teacherRow.dispatchEvent({ type: 'mouseleave', target: teacherRow, currentTarget: teacherRow });
+            assert.ok(env.document.getElementById('teacher-tooltip'), 'Закреплённый тултип должен оставаться открытым после ухода указателя');
+
+            // Клик по пустому месту вне тултипа закрывает его
+            const outside = env.document.createElement('div');
+            env.document.body.appendChild(outside);
+            outside.click();
+            assert.strictEqual(env.document.getElementById('teacher-tooltip'), null, 'Клик вне тултипа должен закрывать его');
+
+            // Повторный тап открывает и закрывает тултип как тумблер
+            teacherRow.click();
+            assert.ok(env.document.getElementById('teacher-tooltip'));
+            teacherRow.click();
+            assert.strictEqual(env.document.getElementById('teacher-tooltip'), null, 'Повторный тап по преподавателю должен закрывать тултип');
+        });
+
+        test('injected.js: потерянные баллы переключаются одним тапом на узком/тач экране (и dblclick на десктопе)', () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/my-results');
+            env.CustomEvent = CustomEvent;
+            env.setTimeout = () => 1;
+
+            const hook = `
+            if (typeof window !== 'undefined') {
+                window.__MSE_LOST_TEST__ = { attachLostPointsToggleHandler };
+            }`;
+            executeScriptWithHook('src/injected.js', hook, env);
+
+            const makeRowCell = (text) => {
+                const td = env.document.createElement('td');
+                td.textContent = text;
+                return td;
+            };
+
+            const totalTd = makeRowCell('18.5');
+            const meetingTd = makeRowCell('5');
+            env.document.body.appendChild(totalTd);
+            env.document.body.appendChild(meetingTd);
+            env.__MSE_LOST_TEST__.attachLostPointsToggleHandler(totalTd, [meetingTd, totalTd], [{ colIndex: 0, meetingNumber: 1 }], [], 'cu-1');
+            assert.strictEqual(totalTd.classList.contains('mse-lost-toggleable'), true);
+
+            // На широком десктопе с мышью одиночный клик не переключает (остаётся 18.5), dblclick переключает
+            env.innerWidth = 1280;
+            env.document.documentElement.clientWidth = 1280;
+            totalTd.dispatchEvent({ type: 'pointerdown', pointerType: 'mouse' });
+            totalTd.click();
+            assert.strictEqual(totalTd.dataset.mseLostMode, undefined, 'На широком десктопе одиночный клик мышью не должен переключать баллы');
+            totalTd.dispatchEvent({ type: 'dblclick', stopPropagation() {} });
+            assert.strictEqual(totalTd.dataset.mseLostMode, '1', 'Двойной клик мышью должен включать режим потерь');
+            assert.ok(totalTd.innerHTML.includes('Н/Д*'));
+            totalTd.dispatchEvent({ type: 'dblclick', stopPropagation() {} });
+            assert.strictEqual(totalTd.dataset.mseLostMode, '0');
+            assert.strictEqual(totalTd.textContent, '18.5');
+
+            // На узком экране / при таче одиночный тап включает потери и показывает поясняющий тост для Н/Д*
+            env.innerWidth = 390;
+            env.document.documentElement.clientWidth = 390;
+            totalTd.dispatchEvent({ type: 'pointerdown', pointerType: 'touch' });
+            totalTd.click();
+            assert.strictEqual(totalTd.dataset.mseLostMode, '1', 'На 390px/тач одиночный тап должен показывать потери');
+            assert.ok(env.document.getElementById('mse-toast-container')?.innerHTML.includes('техкарте Модеуса'));
+            totalTd.click();
+            assert.strictEqual(totalTd.dataset.mseLostMode, '0', 'Повторный тап должен возвращать исходный балл');
+            assert.strictEqual(totalTd.textContent, '18.5');
+        });
+
+        test('pe-module.js: мобильная полоса выбора дня недели и обёртка горизонтального скролла', () => {
+            const env = createMockEnvironment('https://utmn.modeus.org/');
+            env.window.MSE_SHARED = null;
+            executeScriptWithHook('src/pe-module.js', '', env);
+
+            env.window.MSE_PE.openModal([], {}, 'camp-mobile', 'stud-mobile', new Map());
+            const overlay = env.document.getElementById('mse-pe-overlay');
+            const tabsBar = env.document.getElementById('pe-mobileDays');
+            const scrollWrap = overlay.querySelector('.pe-table-scroll');
+            const dayTabs = overlay.querySelectorAll('.pe-day-tab');
+
+            assert.ok(tabsBar, '#pe-mobileDays должен присутствовать');
+            assert.ok(scrollWrap, 'Таблица должна быть обёрнута в .pe-table-scroll');
+            assert.strictEqual(dayTabs.length, 7, 'Должны быть кнопка Вся неделя и 6 дней ПН..СБ');
+            assert.strictEqual(overlay.dataset.peDay, 'all');
+
+            const wedTab = Array.from(dayTabs).find(b => b.dataset.day === '4');
+            assert.ok(wedTab);
+            wedTab.click();
+            assert.strictEqual(overlay.dataset.peDay, '4', 'Выбор среды должен выставлять data-pe-day="4"');
+            assert.strictEqual(wedTab.classList.contains('is-active'), true);
+
+            env.window.MSE_PE.resetFilters();
+            assert.strictEqual(overlay.dataset.peDay, 'all', 'resetFilters должен возвращать показ всей недели');
+        });
+    });
+
 });
